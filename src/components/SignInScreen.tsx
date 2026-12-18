@@ -1,15 +1,21 @@
 import React, { useState } from 'react';
-import { Github, Loader2, ShieldCheck } from 'lucide-react';
+import { Github, Loader2, ShieldCheck, UserPlus } from 'lucide-react';
 import {
   getFirebaseAuthErrorMessage,
   signInWithProvider,
   type LoginProvider,
 } from '../services/firebaseAuthService';
 
+export type LocalAccountInput = {
+  uid: string;
+  email: string;
+  displayName: string;
+};
+
 interface SignInScreenProps {
   isConfigured: boolean;
   authError: string | null;
-  onContinueLocalWorkspace: () => void;
+  onContinueLocalWorkspace: (account?: LocalAccountInput) => void;
 }
 
 export const SignInScreen: React.FC<SignInScreenProps> = ({
@@ -19,6 +25,7 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
 }) => {
   const [pendingProvider, setPendingProvider] = useState<LoginProvider | null>(null);
   const [signInError, setSignInError] = useState<string | null>(null);
+  const [accountInput, setAccountInput] = useState('');
 
   const handleSignIn = async (provider: LoginProvider) => {
     setPendingProvider(provider);
@@ -32,6 +39,23 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
     }
   };
 
+  const handleCreateAccount = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = accountInput.trim();
+    if (!raw) return;
+    const slug =
+      raw
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'operator';
+    const email = raw.includes('@') ? raw.toLowerCase() : `${slug}@omniflow.local`;
+    onContinueLocalWorkspace({
+      uid: `acct-${slug}`,
+      email,
+      displayName: raw,
+    });
+  };
+
   return (
     <main className="min-h-screen flex items-center justify-center bg-slate-950 px-4 py-10 text-slate-100">
       <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900/90 p-8 shadow-2xl shadow-indigo-950/40">
@@ -40,12 +64,12 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
         </div>
         <h1 className="text-center text-2xl font-bold tracking-tight">Sign in to OmniFlow</h1>
         <p className="mt-2 text-center text-sm leading-6 text-slate-400">
-          Continue with GitHub or Google. Your password is handled by the provider and is never shared with OmniFlow.
+          Use GitHub/Google OAuth or launch an isolated operator account locally.
         </p>
 
         {!isConfigured && (
           <p role="status" className="mt-6 rounded-xl border border-indigo-700/50 bg-indigo-950/40 p-3 text-sm text-indigo-200">
-            Firebase OAuth isn&apos;t configured for this environment yet. You can still launch the full dashboard in Local Workspace mode below.
+            Firebase OAuth isn&apos;t configured for this environment yet. You can create an isolated new operator account or enter Local Workspace below.
           </p>
         )}
         {(signInError || authError) && (
@@ -54,7 +78,31 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
           </p>
         )}
 
-        <div className="mt-7 space-y-3">
+        <form onSubmit={handleCreateAccount} className="mt-6 space-y-2.5 rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
+          <label htmlFor="new-account-input" className="block text-xs font-semibold text-slate-300">
+            Sign in with New Operator Account
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="new-account-input"
+              type="text"
+              value={accountInput}
+              onChange={(e) => setAccountInput(e.target.value)}
+              placeholder="Name or email (e.g. alex@team.dev)"
+              className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!accountInput.trim()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-3.5 py-2 text-xs font-semibold text-white hover:from-indigo-500 hover:to-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>Enter</span>
+            </button>
+          </div>
+        </form>
+
+        <div className="mt-5 space-y-3">
           <button
             type="button"
             disabled={!isConfigured || pendingProvider !== null}
@@ -79,16 +127,14 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
           </button>
           <button
             type="button"
-            onClick={onContinueLocalWorkspace}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-900/30 transition-all hover:from-indigo-500 hover:to-violet-500"
+            onClick={() => onContinueLocalWorkspace()}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-3 text-sm font-semibold text-indigo-200 transition-all hover:bg-indigo-500/25"
           >
-            Continue in Local Workspace
+            Continue in Default Local Workspace
           </button>
         </div>
         <p className="mt-6 text-center text-xs text-slate-500">
-          {isConfigured
-            ? 'Sign in with GitHub/Google or explore locally using browser workspace storage.'
-            : 'Workspace projects, action plans, and approvals are persisted in your browser.'}
+          Each operator account stores isolated projects, task plans, and approvals in your browser.
         </p>
       </div>
     </main>

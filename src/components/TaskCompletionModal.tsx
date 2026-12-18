@@ -105,7 +105,13 @@ export const TaskCompletionModal: React.FC<TaskCompletionModalProps> = ({
       });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Code generation request failed.';
-      if (msg.includes('GEMINI_API_KEY') || msg.includes('503') || msg.includes('Failed to fetch')) {
+      if (
+        msg.includes('GEMINI_API_KEY') ||
+        msg.includes('503') ||
+        msg.includes('429') ||
+        msg.toLowerCase().includes('limit') ||
+        msg.includes('Failed to fetch')
+      ) {
         const safeName = taskTitle.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'execute_milestone';
         const stackLabel = project.techStack.join(', ') || 'TypeScript';
         setGeneratedCode(

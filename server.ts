@@ -42,7 +42,8 @@ app.use(
   '/api',
   rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: 120,
+    limit: 600,
+    skip: (req) => req.path === '/health' || req.path === '/system/metrics',
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'Request limit reached. Try again later.' },

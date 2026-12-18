@@ -13,7 +13,7 @@ import {
   subscribeToAppAuth,
 } from './services/firebaseAuthService';
 import { signOutGoogleDrive } from './services/googleDriveService';
-import { SignInScreen } from './components/SignInScreen';
+import { SignInScreen, type LocalAccountInput } from './components/SignInScreen';
 import { TopBar } from './components/TopBar';
 import { NavigationSidebar } from './components/NavigationSidebar';
 import { ProjectsHubView } from './components/ProjectsHubView';
@@ -78,6 +78,7 @@ const GoogleDriveUploadModal = lazy(() =>
 );
 
 const LOCAL_WORKSPACE_STORAGE_KEY = 'omniflow_local_workspace_active';
+const LOCAL_ACCOUNT_STORAGE_KEY = 'omniflow_local_account_v1';
 
 type AppUser = {
   uid: string;
@@ -87,13 +88,18 @@ type AppUser = {
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
-  const [localWorkspaceActive, setLocalWorkspaceActive] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
+  const [localAccount, setLocalAccount] = useState<LocalAccountInput | null>(() => {
+    if (typeof window === 'undefined') return null;
     try {
-      return localStorage.getItem(LOCAL_WORKSPACE_STORAGE_KEY) === 'true';
+      const saved = localStorage.getItem(LOCAL_ACCOUNT_STORAGE_KEY);
+      if (saved) return JSON.parse(saved) as LocalAccountInput;
+      if (localStorage.getItem(LOCAL_WORKSPACE_STORAGE_KEY) === 'true') {
+        return { uid: 'local-workspace', email: 'local@workspace', displayName: 'Local Operator' };
+      }
     } catch {
-      return false;
+      // Ignore storage error
     }
+    return null;
   });
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -118,13 +124,19 @@ export default function App() {
     );
   }, [isConfigured]);
 
-  const handleContinueLocalWorkspace = () => {
+  const handleContinueLocalWorkspace = (account?: LocalAccountInput) => {
+    const resolved: LocalAccountInput = account ?? {
+      uid: 'local-workspace',
+      email: 'local@workspace',
+      displayName: 'Local Operator',
+    };
     try {
       localStorage.setItem(LOCAL_WORKSPACE_STORAGE_KEY, 'true');
+      localStorage.setItem(LOCAL_ACCOUNT_STORAGE_KEY, JSON.stringify(resolved));
     } catch {
       // Ignore storage write restriction
     }
-    setLocalWorkspaceActive(true);
+    setLocalAccount(resolved);
   };
 
   const handleSignOut = async () => {
@@ -135,10 +147,11 @@ export default function App() {
     }
     try {
       localStorage.removeItem(LOCAL_WORKSPACE_STORAGE_KEY);
+      localStorage.removeItem(LOCAL_ACCOUNT_STORAGE_KEY);
     } catch {
       // Ignore storage error
     }
-    setLocalWorkspaceActive(false);
+    setLocalAccount(null);
     await signOutAppUser();
   };
 
@@ -152,9 +165,7 @@ export default function App() {
 
   const activeUser: AppUser | null = user
     ? { uid: user.uid, email: user.email, displayName: user.displayName }
-    : localWorkspaceActive
-      ? { uid: 'local-workspace', email: 'local@workspace', displayName: 'Local Operator' }
-      : null;
+    : localAccount;
 
   if (!activeUser) {
     return (

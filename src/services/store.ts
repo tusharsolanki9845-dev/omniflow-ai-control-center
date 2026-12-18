@@ -936,7 +936,14 @@ export function useOmniFlowStore(userId: string) {
           );
           const completedCount = updatedTasks.filter((t) => t.completed).length;
           const completionPct = Math.round((completedCount / updatedTasks.length) * 100);
-          return { ...p, pendingTasks: updatedTasks, completionPct };
+          const nextPending = updatedTasks.find((t) => !t.completed);
+          return {
+            ...p,
+            pendingTasks: updatedTasks,
+            completionPct,
+            status: completionPct === 100 ? ('ready_to_ship' as const) : ('in_progress' as const),
+            nextAction: nextPending ? nextPending.title : 'All milestones complete — ready to ship',
+          };
         }
         return p;
       }),

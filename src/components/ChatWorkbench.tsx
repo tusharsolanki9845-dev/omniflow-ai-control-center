@@ -1,12 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Send,
   Sparkles,
   ChevronDown,
   Cpu,
-  Brain,
-  Wrench,
-  CheckCircle2,
   AlertTriangle,
   Copy,
   Check,
@@ -14,15 +11,17 @@ import {
   SlidersHorizontal,
   Bot,
   Download,
+  Square,
 } from 'lucide-react';
 import { ModelConfig, ChatMessage, Connection } from '../types';
 import { PushToTalkButton } from './PushToTalkButton';
+import { estimateTokens } from '../utils/workflowCore';
 
 interface ChatWorkbenchProps {
   models: ModelConfig[];
   messages: ChatMessage[];
   connections: Connection[];
-  onSendMessage: (content: string, modelId: string, systemPrompt?: string) => Promise<void>;
+  onSendMessage: (content: string, modelId: string, systemPrompt?: string, signal?: AbortSignal) => Promise<void>;
   onClearMessages: () => void;
   onOpenApprovals: () => void;
 }
@@ -30,17 +29,15 @@ interface ChatWorkbenchProps {
 export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
   models,
   messages,
-  connections,
   onSendMessage,
   onClearMessages,
-  onOpenApprovals,
 }) => {
   const [selectedModelId, setSelectedModelId] = useState<string>(models[0]?.id || 'gemini-2.5-flash');
   const [inputPrompt, setInputPrompt] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [systemPrompt, setSystemPrompt] = useState<string>(
-    'You are OmniFlow Control Assistant. You cannot access local files, external services, or execute tools unless tools are explicitly provided in the current request.'
+    'You are OmniFlow Control Assistant. Be concise, factual, and clearly label any risk levels.'
   );
   const [showConfig, setShowConfig] = useState<boolean>(false);
   const [isComparisonMode, setIsComparisonMode] = useState<boolean>(false);
@@ -52,7 +49,7 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
   } | null>(null);
   const [isComparing, setIsComparing] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [expandedReasoningIds, setExpandedReasoningIds] = useState<Record<string, boolean>>({});
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const activeModel = models.find((m) => m.id === selectedModelId) || models[0];
 
@@ -62,6 +59,7 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
     const clean = testPrompt.trim();
 
     let liveGeminiText = '';
+    let liveLatency = 0;
     const startedAt = performance.now();
     try {
       const res = await fetch('/api/chat', {
@@ -70,41 +68,54 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
         body: JSON.stringify({ prompt: clean, model: 'gemini-2.5-flash' }),
       });
       if (res.ok) {
-        const data = (await res.json()) as { text?: string; usage?: { completionTokens?: number } };
-        if (data.text) liveGeminiText = data.text;
+        const data = (await res.json()) as { text?: string };
+        if (data.text) {
+          liveGeminiText = data.text;
+          liveLatency = Math.round(performance.now() - startedAt);
+        }
       }
     } catch {
       // Fall back to prompt-aware local comparison below
     }
-    const elapsed = Math.max(220, Math.round(performance.now() - startedAt));
+    const elapsed = Math.max(12, Math.round(performance.now() - startedAt));
+    const geminiText =
+      liveGeminiText ||
+      `Fast Execution Plan (Local Preview):\n• Decomposes "${clean.slice(0, 70)}" into read-only lookup -> schema check -> approval gate.\n• Recommended when low latency is needed.`;
+    const claudeText = `Architecture Review (Local Preview):\n• Audits edge cases, rollback safety, and TypeScript contracts before running "${clean.slice(0, 65)}".`;
+    const deepseekText = `<think>\nChecking risk boundary for: ${clean.slice(0, 60)}. Read operations pass automatically; mutations require approval.\n</think>\nReady to stage safe read steps and isolate write approvals.`;
 
     setComparisonResults({
       prompt: clean,
       gemini: {
-        text: liveGeminiText || `Fast Execution Plan (Local Preview):\n• Breaks "${clean.slice(0, 70)}" into read-only lookup -> schema check -> approval gate.\n• Best for interactive dashboards and low-latency chat.`,
-        latency: liveGeminiText ? elapsed : 240,
-        tokens: Math.max(120, clean.length * 4),
-        cost: 0.00012,
+        text: geminiText,
+        latency: liveGeminiText ? liveLatency : elapsed,
+        tokens: estimateTokens(clean) + estimateTokens(geminiText),
+        cost: 0,
         reasoning: liveGeminiText
           ? 'Returned live response from configured Gemini gateway.'
           : 'Structured local preview (configure GEMINI_API_KEY in .env for live multi-model generation).',
       },
       claude: {
-        text: `Deep Architecture Analysis (Local Preview):\n• Evaluates edge cases, rollback safety, and TypeScript contract checks before running "${clean.slice(0, 65)}".\n• Suggests verifying inputs first via Action Console.`,
-        latency: 640,
-        tokens: Math.max(180, clean.length * 5),
+        text: claudeText,
+        latency: elapsed,
+        tokens: estimateTokens(clean) + estimateTokens(claudeText),
         cost: 0.0038,
         reasoning: 'Prioritizes state safety, explicit operator sign-off on mutations, and deterministic validation.',
       },
       deepseek: {
-        text: `<think>\nChecking risk boundary for: ${clean.slice(0, 60)}. Read operations pass automatically; outbound mutations queue for operator review.\n</think>\nReady to stage safe read steps and isolate high-risk writes.`,
-        latency: 890,
-        tokens: Math.max(210, clean.length * 6),
+        text: deepseekText,
+        latency: elapsed,
+        tokens: estimateTokens(clean) + estimateTokens(deepseekText),
         cost: 0.00062,
         reasoning: 'Step-by-step verification chain with default-deny write guardrails.',
       },
     });
     setIsComparing(false);
+  };
+
+  const handleStopGenerating = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
   };
 
   const handleSend = async () => {
@@ -118,12 +129,17 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
       return;
     }
 
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setIsLoading(true);
     try {
-      await onSendMessage(text, selectedModelId, systemPrompt);
+      await onSendMessage(text, selectedModelId, systemPrompt, controller.signal);
     } catch (error) {
       setSendError(error instanceof Error ? error.message : 'The chat request failed.');
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setIsLoading(false);
     }
   };
@@ -149,10 +165,6 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
     a.download = `omniflow-chat-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.md`;
     a.click();
     URL.revokeObjectURL(url);
-  };
-
-  const toggleReasoning = (id: string) => {
-    setExpandedReasoningIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const promptShortcuts = [
@@ -509,13 +521,26 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
           <PushToTalkButton
             onTranscript={(text) => setInputPrompt((prev) => (prev ? prev + ' ' + text : text))}
           />
-          <button
-            onClick={handleSend}
-            disabled={!inputPrompt.trim() || isLoading}
-            className="p-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-sm shadow-indigo-500/25 transition-colors"
-          >
-            <Send className="w-4 h-4" />
-          </button>
+          {isLoading ? (
+            <button
+              type="button"
+              onClick={handleStopGenerating}
+              title="Stop generating"
+              aria-label="Stop generating"
+              className="p-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white shadow-sm transition-colors"
+            >
+              <Square className="w-4 h-4 fill-current" />
+            </button>
+          ) : (
+            <button
+              onClick={handleSend}
+              disabled={!inputPrompt.trim()}
+              aria-label="Send message"
+              className="p-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-sm shadow-indigo-500/25 transition-colors"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
     </div>

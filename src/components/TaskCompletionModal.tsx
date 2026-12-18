@@ -19,6 +19,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { AIProject } from '../types';
 import { authenticatedFetch } from '../services/firebaseAuthService';
+import { extractJsonPayload } from '../utils/workflowCore';
 
 interface TaskCompletionModalProps {
   isOpen: boolean;
@@ -87,12 +88,13 @@ export const TaskCompletionModal: React.FC<TaskCompletionModalProps> = ({
       if (!response.ok) throw new Error(result.error || 'Code generation request failed.');
       if (typeof result.text !== 'string' || !result.text.trim()) throw new Error('The model returned no code.');
 
-      let output: { implementation?: string; tests?: string };
-      try {
-        output = JSON.parse(result.text);
-      } catch {
-        output = { implementation: result.text, tests: '' };
-      }
+      const parsed = extractJsonPayload(result.text);
+      const output = parsed
+        ? {
+            implementation: typeof parsed.implementation === 'string' ? parsed.implementation : result.text,
+            tests: typeof parsed.tests === 'string' ? parsed.tests : '',
+          }
+        : { implementation: result.text, tests: '' };
       if (!output.implementation?.trim()) throw new Error('The model response did not contain an implementation.');
 
       setGeneratedCode(output.implementation);

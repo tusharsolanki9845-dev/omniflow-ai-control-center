@@ -4,6 +4,14 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import express from 'express';
 import { createFirebaseAuthMiddleware } from './src/services/firebaseApiAuth.ts';
+import {
+  buildWorkflowPlan,
+  computeModelCostUsd,
+  estimateTokens,
+  extractJsonPayload,
+  fnv1aDigest,
+  sha256Digest,
+} from './src/utils/workflowCore.ts';
 
 process.env.GEMINI_API_KEY = '';
 
@@ -142,4 +150,29 @@ test('plan endpoint validates prompts and generates guarded workflow steps', asy
 test('github repos endpoint validates owner parameter cleanly', async () => {
   const invalidRes = await fetch(`${baseUrl}/api/github/repos?owner=${encodeURIComponent('bad owner!')}`);
   assert.equal(invalidRes.status, 400);
+});
+
+test('workflowCore produces deterministic SHA-256 digests, parses fenced JSON, and calculates accurate costs', async () => {
+  const digestA = await sha256Digest('omniflow|test|payload');
+  const digestB = await sha256Digest('omniflow|test|payload');
+  assert.equal(digestA, digestB);
+  assert.match(digestA, /^[0-9a-f]{16}\.\.\.$/);
+  assert.match(fnv1aDigest('omniflow|test|payload'), /^[0-9a-f]{12}\.\.\.$/);
+
+  const parsed = extractJsonPayload('```json\n{"implementation":"const x = 1;","tests":"assert(true)"}\n```');
+  assert.equal(parsed?.implementation, 'const x = 1;');
+  assert.equal(parsed?.tests, 'assert(true)');
+
+  assert.equal(estimateTokens(''), 0);
+  assert.ok(estimateTokens('Verify production deploy pipeline') >= 8);
+  assert.equal(
+    computeModelCostUsd(1000, 2000, { costPer1kInput: 0.00125, costPer1kOutput: 0.005 }),
+    0.01125
+  );
+
+  const steps = buildWorkflowPlan('Inspect invoice PDF and email summary');
+  assert.equal(steps.length, 3);
+  assert.equal(steps[0].riskLevel, 'safe');
+  assert.equal(steps[2].toolName, 'gmail.send_message');
+  assert.equal(steps[2].requiresApproval, true);
 });

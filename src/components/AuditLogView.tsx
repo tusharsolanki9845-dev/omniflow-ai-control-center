@@ -253,8 +253,9 @@ export const AuditLogView: React.FC<AuditLogProps> = ({ logs }) => {
           .map((k) => {
             const rawVal = log[k as keyof AuditLog];
             if (rawVal === undefined || rawVal === null) return '""';
-            const strVal = String(rawVal).replace(/"/g, '""');
-            return `"${strVal}"`;
+            const strVal = String(rawVal);
+            const formulaSafe = /^[=+\-@]/.test(strVal) ? `'${strVal}` : strVal;
+            return `"${formulaSafe.replace(/"/g, '""')}"`;
           })
           .join(',');
       });

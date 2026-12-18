@@ -384,7 +384,7 @@ export const INITIAL_GATEWAY_SETTINGS: GatewaySettings = {
   require2FAForCritical: true,
   auditRetentionDays: 90,
   monthlyBudgetCapUsd: 25,
-  currentMonthSpendUsd: 0.42,
+  currentMonthSpendUsd: 0,
 };
 
 export const INITIAL_CONVERSATION: Conversation = {

@@ -9,6 +9,39 @@ import { rateLimit } from 'express-rate-limit';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
 import { createFirebaseAuthMiddleware } from './src/services/firebaseApiAuth';
+import { buildWorkflowPlan, estimateTokens } from './src/utils/workflowCore';
+import type { ActionPlanStep, RiskLevel } from './src/types';
+
+type ChatRole = 'user' | 'assistant' | 'model';
+interface ChatHistoryMessage {
+  role: ChatRole;
+  content: string;
+}
+interface GeminiTurn {
+  role: 'user' | 'model';
+  parts: Array<{ text: string }>;
+}
+type ChatValidationResult =
+  | {
+      ok: true;
+      selectedModel: string;
+      systemInstruction: string;
+      contents: string | GeminiTurn[];
+      inputChars: number;
+    }
+  | { ok: false; status: number; error: string; code?: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isChatHistoryMessage(value: unknown): value is ChatHistoryMessage {
+  if (!isRecord(value)) return false;
+  return (
+    (value.role === 'user' || value.role === 'assistant' || value.role === 'model') &&
+    typeof value.content === 'string'
+  );
+}
 
 dotenv.config();
 
@@ -77,103 +110,123 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, status: 'healthy', timestamp: new Date().toISOString() });
 });
 
-app.post('/api/chat', aiRateLimit, async (req, res) => {
-  const { prompt, systemPrompt, messages: historyMessages, model } = req.body ?? {};
-
-  // Support both legacy single-prompt and multi-turn history formats
-  const hasHistory = Array.isArray(historyMessages) && historyMessages.length > 0;
+function validateChatPayload(body: unknown): ChatValidationResult {
+  const payload = isRecord(body) ? body : {};
+  const prompt = typeof payload.prompt === 'string' ? payload.prompt : undefined;
+  const systemPrompt = payload.systemPrompt;
+  const rawHistory = payload.messages;
+  const hasHistory = Array.isArray(rawHistory) && rawHistory.length > 0;
 
   if (!hasHistory && (typeof prompt !== 'string' || !prompt.trim())) {
-    return res.status(400).json({ error: 'Prompt is required.' });
+    return { ok: false, status: 400, error: 'Prompt is required.' };
   }
-
   if (typeof prompt === 'string' && prompt.length > MAX_PROMPT_LENGTH) {
-    return res.status(413).json({ error: `Prompt must not exceed ${MAX_PROMPT_LENGTH} characters.` });
+    return { ok: false, status: 413, error: `Prompt must not exceed ${MAX_PROMPT_LENGTH} characters.` };
   }
-
   if (systemPrompt !== undefined && (typeof systemPrompt !== 'string' || systemPrompt.length > MAX_SYSTEM_PROMPT_LENGTH)) {
-    return res.status(400).json({ error: `System prompt must be a string of at most ${MAX_SYSTEM_PROMPT_LENGTH} characters.` });
+    return {
+      ok: false,
+      status: 400,
+      error: `System prompt must be a string of at most ${MAX_SYSTEM_PROMPT_LENGTH} characters.`,
+    };
   }
 
+  let validatedHistory: ChatHistoryMessage[] = [];
   if (hasHistory) {
-    if (historyMessages.length > MAX_HISTORY_MESSAGES) {
-      return res.status(413).json({ error: `Conversation history must not exceed ${MAX_HISTORY_MESSAGES} messages.` });
+    if (rawHistory.length > MAX_HISTORY_MESSAGES) {
+      return { ok: false, status: 413, error: `Conversation history must not exceed ${MAX_HISTORY_MESSAGES} messages.` };
     }
-    for (const msg of historyMessages) {
-      if (!msg || typeof msg !== 'object' || (msg.role !== 'user' && msg.role !== 'assistant' && msg.role !== 'model')) {
-        return res.status(400).json({ error: 'Each history message must have a role of "user" or "assistant".' });
-      }
-      if (typeof msg.content !== 'string') {
-        return res.status(400).json({ error: 'Each history message must include a string content field.' });
+    for (const msg of rawHistory) {
+      if (!isChatHistoryMessage(msg)) {
+        return {
+          ok: false,
+          status: 400,
+          error: 'Each history message must have a valid role ("user" or "assistant") and string content.',
+        };
       }
     }
+    validatedHistory = rawHistory;
   }
 
   const totalInputChars =
     (typeof prompt === 'string' ? prompt.length : 0) +
     (typeof systemPrompt === 'string' ? systemPrompt.length : 0) +
-    (hasHistory ? historyMessages.reduce((total: number, msg: { content: string }) => total + msg.content.length, 0) : 0);
+    validatedHistory.reduce((total, msg) => total + msg.content.length, 0);
   if (totalInputChars > MAX_TOTAL_INPUT_CHARS) {
-    return res.status(413).json({ error: `Combined prompt and conversation must not exceed ${MAX_TOTAL_INPUT_CHARS} characters.` });
+    return {
+      ok: false,
+      status: 413,
+      error: `Combined prompt and conversation must not exceed ${MAX_TOTAL_INPUT_CHARS} characters.`,
+    };
   }
 
   if (!aiClient) {
-    return res.status(503).json({
+    return {
+      ok: false,
+      status: 503,
       error: 'AI chat is unavailable because GEMINI_API_KEY is not configured.',
       code: 'MISSING_API_KEY',
-    });
+    };
   }
 
-  const selectedModel =
-    typeof model === 'string' && model.trim() ? model.trim() : GEMINI_MODEL;
+  const selectedModel = typeof payload.model === 'string' && payload.model.trim() ? payload.model.trim() : GEMINI_MODEL;
   if (!ALLOWED_GEMINI_MODELS.has(selectedModel)) {
-    return res.status(400).json({ error: 'The requested Gemini model is not enabled for this deployment.' });
+    return {
+      ok: false,
+      status: 400,
+      error: 'The requested Gemini model is not enabled for this deployment.',
+    };
+  }
+
+  let contents: string | GeminiTurn[];
+  if (validatedHistory.length > 0) {
+    contents = validatedHistory.map((msg) => ({
+      role: msg.role === 'assistant' || msg.role === 'model' ? 'model' : 'user',
+      parts: [{ text: msg.content }],
+    }));
+    if (typeof prompt === 'string' && prompt.trim()) {
+      contents.push({ role: 'user', parts: [{ text: prompt.trim() }] });
+    }
+  } else {
+    contents = prompt ?? '';
+  }
+
+  return {
+    ok: true,
+    selectedModel,
+    systemInstruction: typeof systemPrompt === 'string' && systemPrompt.trim() ? systemPrompt : 'You are OmniFlow Control Assistant.',
+    contents,
+    inputChars: totalInputChars,
+  };
+}
+
+app.post('/api/chat', aiRateLimit, async (req, res) => {
+  const validated = validateChatPayload(req.body);
+  if (!validated.ok) {
+    return res.status(validated.status).json({ error: validated.error, ...(validated.code ? { code: validated.code } : {}) });
   }
 
   try {
-    // Build contents for Gemini
-    let contents: any;
-
-    if (hasHistory) {
-      // Convert history to Gemini format. Gemini uses "user" and "model" roles.
-      contents = historyMessages.map((msg: { role: string; content: string }) => ({
-        role: msg.role === 'assistant' || msg.role === 'model' ? 'model' : 'user',
-        parts: [{ text: msg.content }],
-      }));
-
-      // Append the latest user prompt if it was also provided separately
-      if (typeof prompt === 'string' && prompt.trim()) {
-        contents.push({
-          role: 'user',
-          parts: [{ text: prompt.trim() }],
-        });
-      }
-    } else {
-      contents = prompt;
-    }
-
-    const response = await aiClient.models.generateContent({
-      model: selectedModel,
-      contents,
-      config: {
-        systemInstruction: systemPrompt || 'You are OmniFlow Control Assistant.',
-      },
+    const response = await aiClient!.models.generateContent({
+      model: validated.selectedModel,
+      contents: validated.contents,
+      config: { systemInstruction: validated.systemInstruction },
     });
 
     const usage = response.usageMetadata;
+    const text = response.text ?? '';
     return res.json({
-      text: response.text ?? '',
-      model: selectedModel,
+      text,
+      model: validated.selectedModel,
       usage: {
-        promptTokens: usage?.promptTokenCount ?? 0,
-        completionTokens: usage?.candidatesTokenCount ?? 0,
+        promptTokens: usage?.promptTokenCount ?? Math.ceil(validated.inputChars / 3.8),
+        completionTokens: usage?.candidatesTokenCount ?? estimateTokens(text),
       },
     });
   } catch (error) {
     console.error('Chat generation failed:', error instanceof Error ? error.name : 'UnknownError');
     const message = error instanceof Error ? error.message : 'Unknown error';
 
-    // Provide more actionable error messages
     if (message.includes('API_KEY') || message.includes('api key') || message.includes('401')) {
       return res.status(503).json({
         error: 'Invalid or missing Gemini API key. Check GEMINI_API_KEY in your environment.',
@@ -195,84 +248,22 @@ app.post('/api/chat', aiRateLimit, async (req, res) => {
 });
 
 app.post('/api/chat/stream', aiRateLimit, async (req, res) => {
-  const { prompt, systemPrompt, messages: historyMessages, model } = req.body ?? {};
-  const hasHistory = Array.isArray(historyMessages) && historyMessages.length > 0;
-
-  if (!hasHistory && (typeof prompt !== 'string' || !prompt.trim())) {
-    return res.status(400).json({ error: 'Prompt is required.' });
-  }
-
-  if (typeof prompt === 'string' && prompt.length > MAX_PROMPT_LENGTH) {
-    return res.status(413).json({ error: `Prompt must not exceed ${MAX_PROMPT_LENGTH} characters.` });
-  }
-
-  if (systemPrompt !== undefined && (typeof systemPrompt !== 'string' || systemPrompt.length > MAX_SYSTEM_PROMPT_LENGTH)) {
-    return res.status(400).json({ error: `System prompt must be a string of at most ${MAX_SYSTEM_PROMPT_LENGTH} characters.` });
-  }
-
-  if (hasHistory) {
-    if (historyMessages.length > MAX_HISTORY_MESSAGES) {
-      return res.status(413).json({ error: `Conversation history must not exceed ${MAX_HISTORY_MESSAGES} messages.` });
-    }
-    for (const msg of historyMessages) {
-      if (!msg || typeof msg !== 'object' || (msg.role !== 'user' && msg.role !== 'assistant' && msg.role !== 'model')) {
-        return res.status(400).json({ error: 'Each history message must have a role of "user" or "assistant".' });
-      }
-      if (typeof msg.content !== 'string') {
-        return res.status(400).json({ error: 'Each history message must include a string content field.' });
-      }
-    }
-  }
-
-  const totalInputChars =
-    (typeof prompt === 'string' ? prompt.length : 0) +
-    (typeof systemPrompt === 'string' ? systemPrompt.length : 0) +
-    (hasHistory ? historyMessages.reduce((total: number, msg: { content: string }) => total + msg.content.length, 0) : 0);
-  if (totalInputChars > MAX_TOTAL_INPUT_CHARS) {
-    return res.status(413).json({ error: `Combined prompt and conversation must not exceed ${MAX_TOTAL_INPUT_CHARS} characters.` });
-  }
-
-  if (!aiClient) {
-    return res.status(503).json({
-      error: 'AI chat is unavailable because GEMINI_API_KEY is not configured.',
-      code: 'MISSING_API_KEY',
-    });
-  }
-
-  const selectedModel =
-    typeof model === 'string' && model.trim() ? model.trim() : GEMINI_MODEL;
-  if (!ALLOWED_GEMINI_MODELS.has(selectedModel)) {
-    return res.status(400).json({ error: 'The requested Gemini model is not enabled for this deployment.' });
-  }
-
-  let contents: any;
-  if (hasHistory) {
-    contents = historyMessages.map((msg: { role: string; content: string }) => ({
-      role: msg.role === 'assistant' || msg.role === 'model' ? 'model' : 'user',
-      parts: [{ text: msg.content }],
-    }));
-    if (typeof prompt === 'string' && prompt.trim()) {
-      contents.push({ role: 'user', parts: [{ text: prompt.trim() }] });
-    }
-  } else {
-    contents = prompt;
+  const validated = validateChatPayload(req.body);
+  if (!validated.ok) {
+    return res.status(validated.status).json({ error: validated.error, ...(validated.code ? { code: validated.code } : {}) });
   }
 
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('X-Accel-Buffering', 'no');
-  if (typeof (res as any).flushHeaders === 'function') {
-    (res as any).flushHeaders();
-  }
+  res.flushHeaders();
 
   try {
-    const stream = await aiClient.models.generateContentStream({
-      model: selectedModel,
-      contents,
-      config: {
-        systemInstruction: systemPrompt || 'You are OmniFlow Control Assistant.',
-      },
+    const stream = await aiClient!.models.generateContentStream({
+      model: validated.selectedModel,
+      contents: validated.contents,
+      config: { systemInstruction: validated.systemInstruction },
     });
 
     let fullText = '';
@@ -288,10 +279,10 @@ app.post('/api/chat/stream', aiRateLimit, async (req, res) => {
       `data: ${JSON.stringify({
         type: 'done',
         text: fullText,
-        model: selectedModel,
+        model: validated.selectedModel,
         usage: {
-          promptTokens: 0,
-          completionTokens: 0,
+          promptTokens: Math.ceil(validated.inputChars / 3.8),
+          completionTokens: estimateTokens(fullText),
         },
       })}\n\n`
     );
@@ -388,21 +379,25 @@ app.post('/api/plan', aiRateLimit, async (req, res) => {
         contents: `Break this request into 3 concise workflow steps as JSON array items with keys: title, toolName, connectionProvider, arguments (object), riskLevel ("safe" | "elevated" | "critical"), requiresApproval (boolean). Request: ${prompt}`,
         config: { responseMimeType: 'application/json' },
       });
-      const parsed = JSON.parse(response.text || '[]');
+      const parsed: unknown = JSON.parse(response.text || '[]');
       if (Array.isArray(parsed) && parsed.length > 0) {
-        const steps = parsed.slice(0, 6).map((item: any, idx: number) => {
-          const riskLevel =
-            item?.riskLevel === 'critical' || item?.riskLevel === 'elevated' ? item.riskLevel : 'safe';
+        const steps: ActionPlanStep[] = parsed.slice(0, 6).map((rawItem, idx): ActionPlanStep => {
+          const item = isRecord(rawItem) ? rawItem : {};
+          const riskLevel: RiskLevel =
+            item.riskLevel === 'critical' || item.riskLevel === 'elevated' ? item.riskLevel : 'safe';
           return {
             stepNumber: idx + 1,
-            title: String(item?.title || `Execute step ${idx + 1}`),
+            title: typeof item.title === 'string' && item.title.trim() ? item.title : `Execute step ${idx + 1}`,
             toolId: `tool-ai-${idx + 1}`,
-            toolName: String(item?.toolName || 'workflow.execute'),
-            connectionProvider: String(item?.connectionProvider || 'OmniFlow Gateway'),
-            arguments: item?.arguments && typeof item.arguments === 'object' ? item.arguments : { prompt },
+            toolName: typeof item.toolName === 'string' && item.toolName.trim() ? item.toolName : 'workflow.execute',
+            connectionProvider:
+              typeof item.connectionProvider === 'string' && item.connectionProvider.trim()
+                ? item.connectionProvider
+                : 'OmniFlow Gateway',
+            arguments: isRecord(item.arguments) ? item.arguments : { prompt },
             riskLevel,
             status: 'pending',
-            requiresApproval: Boolean(item?.requiresApproval ?? riskLevel !== 'safe'),
+            requiresApproval: typeof item.requiresApproval === 'boolean' ? item.requiresApproval : riskLevel !== 'safe',
           };
         });
         return res.json({ steps, source: 'gemini' });
@@ -412,91 +407,8 @@ app.post('/api/plan', aiRateLimit, async (req, res) => {
     }
   }
 
-  return res.json({ steps: buildLocalWorkflowPlan(prompt), source: 'local_planner' });
+  return res.json({ steps: buildWorkflowPlan(prompt), source: 'local_planner' });
 });
-
-function buildLocalWorkflowPlan(prompt: string) {
-  const lower = prompt.toLowerCase();
-  const steps: Array<{
-    stepNumber: number;
-    title: string;
-    toolId: string;
-    toolName: string;
-    connectionProvider: string;
-    arguments: Record<string, unknown>;
-    riskLevel: 'safe' | 'elevated' | 'critical';
-    status: 'pending';
-    requiresApproval: boolean;
-  }> = [];
-
-  if (/invoice|pdf|download|file|doc|repo|code/.test(lower)) {
-    steps.push({
-      stepNumber: steps.length + 1,
-      title: 'Inspect allowlisted local files & context',
-      toolId: 'tool-fs-search',
-      toolName: 'filesystem.find_files',
-      connectionProvider: 'Local Filesystem',
-      arguments: { directory: '~/Downloads', query: prompt.slice(0, 60) },
-      riskLevel: 'safe',
-      status: 'pending',
-      requiresApproval: false,
-    });
-  } else {
-    steps.push({
-      stepNumber: steps.length + 1,
-      title: 'Gather context & verify specs via read-only lookup',
-      toolId: 'tool-brave-search',
-      toolName: 'brave_search.query',
-      connectionProvider: 'Brave Search MCP',
-      arguments: { query: prompt.slice(0, 80), mode: 'read_only' },
-      riskLevel: 'safe',
-      status: 'pending',
-      requiresApproval: false,
-    });
-  }
-
-  steps.push({
-    stepNumber: steps.length + 1,
-    title: /github|pr|commit|release/.test(lower)
-      ? 'Analyze repository state & summarize changes'
-      : 'Extract structured fields & validate schema',
-    toolId: 'tool-analyzer',
-    toolName: /github|pr|commit|release/.test(lower) ? 'github.list_pull_requests' : 'omniflow.parse_payload',
-    connectionProvider: /github|pr|commit|release/.test(lower) ? 'GitHub MCP' : 'OmniFlow Engine',
-    arguments: { strictSchema: true, input: prompt.slice(0, 80) },
-    riskLevel: 'safe',
-    status: 'pending',
-    requiresApproval: false,
-  });
-
-  if (/slack|email|send|mail|deploy|delete|publish|post/.test(lower)) {
-    steps.push({
-      stepNumber: steps.length + 1,
-      title: 'Dispatch outbound message / external update',
-      toolId: 'tool-slack-post',
-      toolName: /email|mail/.test(lower) ? 'gmail.send_message' : 'slack.post_message',
-      connectionProvider: /email|mail/.test(lower) ? 'Gmail' : 'Slack',
-      arguments: { channel: '#dev-updates', requireOperatorSignOff: true },
-      riskLevel: 'critical',
-      status: 'pending',
-      requiresApproval: true,
-    });
-  } else {
-    steps.push({
-      stepNumber: steps.length + 1,
-      title: 'Stage verified record in workspace store / Notion',
-      toolId: 'tool-notion-append',
-      toolName: 'notion.create_database_row',
-      connectionProvider: 'Notion',
-      arguments: { target: 'expenses_or_notes', status: 'staged' },
-      riskLevel: 'elevated',
-      status: 'pending',
-      requiresApproval: true,
-    });
-  }
-
-  return steps;
-}
 
 app.get('/api/system/metrics', (_req, res) => {
   const cpus = os.cpus();

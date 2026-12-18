@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -563,6 +564,73 @@ app.get('/api/github/status', (_req, res) => {
   });
 });
 
+app.get('/api/github/repos', async (req, res) => {
+  const rawOwner = typeof req.query.owner === 'string' ? req.query.owner.trim() : 'tusharsolanki9845-dev';
+  const owner = rawOwner || 'tusharsolanki9845-dev';
+  if (!/^[a-zA-Z0-9-]{1,39}$/.test(owner)) {
+    return res.status(400).json({ error: 'Enter a valid GitHub username (letters, numbers, or hyphens).' });
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const response = await fetch(
+      `https://api.github.com/users/${encodeURIComponent(owner)}/repos?sort=updated&per_page=12`,
+      {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'OmniFlow-Control-Center',
+        },
+        signal: controller.signal,
+      }
+    ).finally(() => clearTimeout(timeout));
+
+    if (!response.ok) {
+      return res.status(response.status === 404 ? 404 : 502).json({
+        error: response.status === 404 ? `GitHub user "${owner}" was not found.` : 'Could not fetch GitHub repositories.',
+      });
+    }
+
+    const repos = (await response.json()) as Array<{
+      id: number;
+      name: string;
+      full_name: string;
+      html_url: string;
+      homepage?: string | null;
+      description?: string | null;
+      language?: string | null;
+      updated_at: string;
+      fork?: boolean;
+    }>;
+
+    const mapped = repos
+      .filter((r) => !r.fork)
+      .slice(0, 8)
+      .map((r) => ({
+        id: `gh-${r.id}`,
+        name: r.name,
+        repoName: r.full_name,
+        githubUrl: r.html_url,
+        liveUrl: r.homepage && /^https?:\/\//i.test(r.homepage) ? r.homepage : undefined,
+        aiToolOrigin: 'gemini',
+        description: r.description || 'GitHub repository synced into OmniFlow Portfolio Hub.',
+        techStack: r.language ? [r.language, 'GitHub'] : ['GitHub'],
+        completionPct: 50,
+        status: 'in_progress',
+        nextAction: `Review recent commits and deployment status for ${r.name}`,
+        lastSyncedAt: new Date(r.updated_at).toISOString().replace('T', ' ').substring(0, 16),
+        pendingTasks: [
+          { id: `gh-t1-${r.id}`, title: 'Verify tests and build health', completed: true, priority: 'medium' },
+          { id: `gh-t2-${r.id}`, title: 'Audit live deployment and env vars', completed: false, priority: 'high' },
+        ],
+      }));
+
+    return res.json({ owner, repos: mapped });
+  } catch {
+    return res.status(502).json({ error: 'Unable to reach GitHub right now. Try again shortly.' });
+  }
+});
+
 app.get('/api/apk/info', (_req, res) =>
   res.status(404).json({ available: false, error: 'No signed Android APK is published.' })
 );
@@ -664,20 +732,22 @@ app.use(errorHandler);
 export { app };
 
 async function startServer() {
+  if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+    throw new Error('PORT must be a valid TCP port.');
+  }
+
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer } = await import('vite');
     const vite = await createServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: { server: httpServer } },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
-    throw new Error('PORT must be a valid TCP port.');
-  }
-
-  app.listen(PORT, HOST, () => {
+  httpServer.listen(PORT, HOST, () => {
     console.log(`OmniFlow server listening on ${HOST}:${PORT}`);
   });
 }

@@ -27,6 +27,7 @@ import { SystemResourceWidget } from './SystemResourceWidget';
 interface SidebarProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
+  projectsCount: number;
   pendingApprovalsCount: number;
   connections: Connection[];
   localAgent: LocalDeviceAgentConfig;
@@ -46,6 +47,7 @@ interface SidebarProps {
 export const NavigationSidebar: React.FC<SidebarProps> = ({
   activeTab,
   setActiveTab,
+  projectsCount,
   pendingApprovalsCount,
   connections,
   localAgent,
@@ -64,7 +66,7 @@ export const NavigationSidebar: React.FC<SidebarProps> = ({
   const activeConnectorsCount = connections.filter((c) => c.status === 'connected').length;
 
   const navItems = [
-    { id: 'projects', label: 'Portfolio & AI Hub', icon: FolderGit2, badge: '5 Repos' },
+    { id: 'projects', label: 'Portfolio & AI Hub', icon: FolderGit2, badge: `${projectsCount} ${projectsCount === 1 ? 'Repo' : 'Repos'}` },
     { id: 'actions', label: 'Universal Console', icon: Terminal, badge: null },
     { id: 'chat', label: 'Model Gateway', icon: Cpu, badge: null },
     {

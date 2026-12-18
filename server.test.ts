@@ -138,3 +138,8 @@ test('plan endpoint validates prompts and generates guarded workflow steps', asy
   assert.equal(data.steps[0].riskLevel, 'safe');
   assert.equal(data.steps[data.steps.length - 1].requiresApproval, true);
 });
+
+test('github repos endpoint validates owner parameter cleanly', async () => {
+  const invalidRes = await fetch(`${baseUrl}/api/github/repos?owner=${encodeURIComponent('bad owner!')}`);
+  assert.equal(invalidRes.status, 400);
+});

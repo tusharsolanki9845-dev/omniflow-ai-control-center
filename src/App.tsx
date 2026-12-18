@@ -197,6 +197,8 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
     triggerAutomation,
     toggleProjectTask,
     addProject,
+    deleteProject,
+    importProjects,
     updateGatewaySettings,
     resetToDefaults,
     addNotification,
@@ -400,6 +402,7 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
         <NavigationSidebar
           activeTab={activeTab}
           setActiveTab={setActiveTab}
+          projectsCount={state.projects.length}
           pendingApprovalsCount={pendingApprovalsCount}
           connections={state.connections}
           localAgent={liveAgentMetrics}
@@ -423,6 +426,8 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
                 projects={state.projects}
                 onToggleTask={toggleProjectTask}
                 onAddProject={addProject}
+                onDeleteProject={deleteProject}
+                onImportProjects={importProjects}
                 onOpenGitHubUpload={() => setIsGitHubModalOpen(true)}
                 onOpenApkModal={() => setIsApkModalOpen(true)}
                 onOpenVercelDeploy={() => setIsVercelModalOpen(true)}

@@ -24,8 +24,6 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   onClose,
   onAddProject,
 }) => {
-  if (!isOpen) return null;
-
   const [name, setName] = useState('');
   const [repoName, setRepoName] = useState('');
   const [liveUrl, setLiveUrl] = useState('');
@@ -38,6 +36,8 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
     'Write unit tests and configure CI/CD pipeline',
   ]);
   const [newTaskInput, setNewTaskInput] = useState('');
+
+  if (!isOpen) return null;
 
   const handleAddTask = () => {
     if (newTaskInput.trim()) {
@@ -59,17 +59,25 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const trimmedRepo = repoName.trim();
+    const normalizedRepo = trimmedRepo.includes('/')
+      ? trimmedRepo.replace(/^https?:\/\/github\.com\//i, '')
+      : `tusharsolanki9845-dev/${trimmedRepo}`;
+    const resolvedGithubUrl = /^https?:\/\//i.test(trimmedRepo)
+      ? trimmedRepo
+      : `https://github.com/${normalizedRepo}`;
+
     const projectId = `proj-${Date.now().toString(36)}`;
     const newProject: AIProject = {
       id: projectId,
       name: name.trim(),
-      repoName: repoName.trim(),
-      githubUrl: `https://github.com/${repoName.trim()}`,
+      repoName: normalizedRepo,
+      githubUrl: resolvedGithubUrl,
       liveUrl: liveUrl.trim() || undefined,
       aiToolOrigin,
       techStack: parsedTechStack.length > 0 ? parsedTechStack : ['React', 'TypeScript', 'Tailwind'],
       status: 'in_progress',
-      completionPct: 20,
+      completionPct: 0,
       description: description.trim() || 'AI-assisted development project tracked via OmniFlow.',
       nextAction: tasks[0] || 'Review initial implementation and dependencies',
       pendingTasks: tasks.map((t, idx) => ({
@@ -82,6 +90,10 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
     };
 
     onAddProject(newProject);
+    setName('');
+    setRepoName('');
+    setLiveUrl('');
+    setDescription('');
     onClose();
   };
 
@@ -153,10 +165,12 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                 onChange={(e) => setAiToolOrigin(e.target.value as any)}
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
               >
+                <option value="gemini">Google Gemini</option>
                 <option value="cursor">Cursor AI</option>
                 <option value="v0">v0.dev (Vercel)</option>
                 <option value="bolt">Bolt.new</option>
                 <option value="claude_artifacts">Claude Artifacts</option>
+                <option value="replit">Replit AI</option>
                 <option value="workstation">Local Workstation / VS Code</option>
               </select>
             </div>
@@ -165,14 +179,12 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
           {/* GitHub Repo Name */}
           <div>
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              GitHub Repository (owner/repository) *
+              GitHub Repository (owner/repo or repo name) *
             </label>
             <input
               type="text"
               required
-              pattern="[^/]+/[^/]+"
-              title="Enter the GitHub owner and repository, separated by a slash."
-              placeholder="owner/repository"
+              placeholder="tusharsolanki9845-dev/my-app or my-app"
               value={repoName}
               onChange={(e) => setRepoName(e.target.value)}
               className="w-full font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"

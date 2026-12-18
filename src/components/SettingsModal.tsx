@@ -29,8 +29,6 @@ export const SettingsModal: React.FC<SettingsProps> = ({
   onUpdate,
   onReset,
 }) => {
-  if (!isOpen) return null;
-
   const [primaryGateway, setPrimaryGateway] = useState(settings.primaryGateway);
   const [gatewayEndpoint, setGatewayEndpoint] = useState(settings.gatewayEndpoint);
   const [defaultModelId, setDefaultModelId] = useState(settings.defaultModelId);
@@ -40,6 +38,8 @@ export const SettingsModal: React.FC<SettingsProps> = ({
   const [budgetCap, setBudgetCap] = useState(settings.monthlyBudgetCapUsd);
   const [savedNotice, setSavedNotice] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+
+  if (!isOpen) return null;
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();

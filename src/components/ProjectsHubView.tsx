@@ -6,20 +6,11 @@ import {
   CheckCircle2,
   Clock,
   AlertTriangle,
-  Play,
   Plus,
   RefreshCw,
-  Edit3,
   Sparkles,
-  Layers,
-  ArrowRight,
-  Code2,
-  Globe,
-  Check,
-  ShieldCheck,
   Search,
-  Smartphone,
-  Download,
+  Trash2,
 } from 'lucide-react';
 import { AIProject } from '../types';
 import { TaskCompletionModal } from './TaskCompletionModal';
@@ -29,6 +20,8 @@ interface ProjectsHubProps {
   projects: AIProject[];
   onToggleTask: (projectId: string, taskId: string) => void;
   onAddProject?: (project: AIProject) => void;
+  onDeleteProject?: (projectId: string) => void;
+  onImportProjects?: (projects: AIProject[]) => number;
   onOpenGitHubUpload?: () => void;
   onOpenApkModal?: () => void;
   onOpenVercelDeploy?: () => void;
@@ -39,6 +32,8 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
   projects,
   onToggleTask,
   onAddProject,
+  onDeleteProject,
+  onImportProjects,
   onOpenGitHubUpload,
   onOpenApkModal,
   onOpenVercelDeploy,
@@ -47,11 +42,40 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
   const [selectedToolFilter, setSelectedToolFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isAddProjectModalOpen, setIsAddProjectModalOpen] = useState<boolean>(false);
+  const [githubOwner, setGithubOwner] = useState<string>('tusharsolanki9845-dev');
+  const [isSyncingRepos, setIsSyncingRepos] = useState<boolean>(false);
+  const [syncNotice, setSyncNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [taskModalState, setTaskModalState] = useState<{
     isOpen: boolean;
     project: AIProject | null;
     taskTitle: string;
-  }>({ isOpen: false, project: null, taskTitle: '' });
+    taskId?: string | null;
+  }>({ isOpen: false, project: null, taskTitle: '', taskId: null });
+
+  const handleSyncGitHub = async () => {
+    if (!onImportProjects || isSyncingRepos) return;
+    setIsSyncingRepos(true);
+    setSyncNotice(null);
+    try {
+      const res = await fetch(`/api/github/repos?owner=${encodeURIComponent(githubOwner.trim() || 'tusharsolanki9845-dev')}`);
+      const data = (await res.json().catch(() => ({}))) as { repos?: AIProject[]; error?: string; owner?: string };
+      if (!res.ok || !Array.isArray(data.repos)) {
+        setSyncNotice({ kind: 'err', text: data.error || 'Could not sync GitHub repositories.' });
+        return;
+      }
+      const added = onImportProjects(data.repos);
+      setSyncNotice({
+        kind: 'ok',
+        text: added > 0
+          ? `Synced ${added} new GitHub repo${added === 1 ? '' : 's'} from @${data.owner}.`
+          : `All ${data.repos.length} recent repos from @${data.owner} are already tracked.`,
+      });
+    } catch {
+      setSyncNotice({ kind: 'err', text: 'Failed to connect to GitHub sync endpoint.' });
+    } finally {
+      setIsSyncingRepos(false);
+    }
+  };
 
   const filteredProjects = projects.filter((p) => {
     const matchesTool = selectedToolFilter === 'all' || p.aiToolOrigin === selectedToolFilter;
@@ -96,60 +120,86 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
 
   return (
     <div className="p-6 md:p-8 max-w-6xl mx-auto space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 text-xs font-semibold uppercase tracking-wider">
-            <FolderGit2 className="w-4 h-4" />
-            <span>Project workspace</span>
+      {/* Single clean Header + GitHub Sync Controls */}
+      <div className="flex flex-col gap-4 rounded-2xl border border-slate-200/80 bg-white/80 p-5 shadow-xs dark:border-slate-800/80 dark:bg-[#0d1322]/80 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 text-xs font-semibold uppercase tracking-wider">
+              <FolderGit2 className="w-4 h-4" />
+              <span>Portfolio & AI Project Hub</span>
+            </div>
+            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 mt-1">
+              Track, build & ship your AI projects
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Manage repos across Cursor, Gemini, v0, Bolt, and Claude — sync live GitHub repositories or generate milestone drafts.
+            </p>
           </div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 mt-1">
-            Projects and task drafts
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Project records are stored in this browser. Live repository synchronization and task execution are not configured.
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenGitHubUpload && (
+              <button
+                onClick={onOpenGitHubUpload}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+              >
+                <Github className="w-3.5 h-3.5" />
+                <span>OmniFlow Repo</span>
+              </button>
+            )}
+            {onOpenApkModal && (
+              <button
+                onClick={onOpenApkModal}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Install App
+              </button>
+            )}
+            {onOpenVercelDeploy && (
+              <button
+                onClick={onOpenVercelDeploy}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Deploy Guide
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {onOpenGitHubUpload && (
-            <button
-              onClick={onOpenGitHubUpload}
-              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 rounded-md flex items-center gap-1.5 shadow-2xs transition-all"
-            >
-              <Github className="w-3.5 h-3.5" />
-              <span>View GitHub repository</span>
-            </button>
-          )}
-
-        </div>
+        {onImportProjects && (
+          <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-100 dark:border-slate-800/80">
+            <div className="flex items-center gap-2 flex-1 min-w-[260px] max-w-lg">
+              <Github className="w-4 h-4 text-slate-400 shrink-0" />
+              <input
+                type="text"
+                value={githubOwner}
+                onChange={(e) => setGithubOwner(e.target.value)}
+                placeholder="GitHub username (e.g. tusharsolanki9845-dev)"
+                aria-label="GitHub username to sync"
+                className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+              <button
+                type="button"
+                onClick={handleSyncGitHub}
+                disabled={isSyncingRepos}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-indigo-500 disabled:opacity-50 shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingRepos ? 'animate-spin' : ''}`} />
+                <span>{isSyncingRepos ? 'Syncing...' : 'Sync GitHub Repos'}</span>
+              </button>
+            </div>
+            {syncNotice && (
+              <span
+                role="status"
+                className={`text-xs font-medium ${
+                  syncNotice.kind === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {syncNotice.text}
+              </span>
+            )}
+          </div>
+        )}
       </div>
-
-      <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="font-bold text-slate-900 dark:text-slate-100">Project workspace</h2>
-          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            Project notes are stored in this browser. GitHub synchronization and deployment are not configured in this build.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {onOpenGitHubUpload && (
-            <button onClick={onOpenGitHubUpload} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900">
-              View GitHub repository
-            </button>
-          )}
-          {onOpenApkModal && (
-            <button onClick={onOpenApkModal} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
-              Install app
-            </button>
-          )}
-          {onOpenVercelDeploy && (
-            <button onClick={onOpenVercelDeploy} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
-              Hosting requirements
-            </button>
-          )}
-        </div>
-      </section>
 
       {/* Filter Tabs by AI Tool Origin & Search */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -194,6 +244,16 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
               }`}
             >
               Claude
+            </button>
+            <button
+              onClick={() => setSelectedToolFilter('gemini')}
+              className={`px-3 py-1.5 rounded-md transition-colors ${
+                selectedToolFilter === 'gemini'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              Gemini
             </button>
             <button
               onClick={() => setSelectedToolFilter('bolt')}
@@ -335,8 +395,8 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
 
                         {!task.completed && (
                           <button
-                            onClick={() => setTaskModalState({ isOpen: true, project: proj, taskTitle: task.title })}
-                            className="opacity-0 group-hover:opacity-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 rounded transition-all shrink-0"
+                            onClick={() => setTaskModalState({ isOpen: true, project: proj, taskTitle: task.title, taskId: task.id })}
+                            className="opacity-0 group-hover:opacity-100 focus:opacity-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 rounded transition-all shrink-0"
                           >
                             Complete with AI &rarr;
                           </button>
@@ -362,8 +422,26 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
                     <Github className="w-3.5 h-3.5" />
                   </a>
 
+                  {onDeleteProject && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteProject(proj.id)}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                      title="Remove project from workspace"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
                   <button
-                    onClick={() => setTaskModalState({ isOpen: true, project: proj, taskTitle: proj.nextAction })}
+                    onClick={() =>
+                      setTaskModalState({
+                        isOpen: true,
+                        project: proj,
+                        taskTitle: proj.nextAction,
+                        taskId: proj.pendingTasks.find((t) => !t.completed)?.id ?? null,
+                      })
+                    }
                     className="px-2.5 py-1 text-[11px] font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded transition-colors flex items-center gap-1 shadow-2xs"
                   >
                     <Sparkles className="w-3 h-3" />
@@ -379,9 +457,11 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
       {/* Interactive Task Completion Modal */}
       <TaskCompletionModal
         isOpen={taskModalState.isOpen}
-        onClose={() => setTaskModalState({ isOpen: false, project: null, taskTitle: '' })}
+        onClose={() => setTaskModalState({ isOpen: false, project: null, taskTitle: '', taskId: null })}
         project={taskModalState.project}
         taskTitle={taskModalState.taskTitle}
+        taskId={taskModalState.taskId}
+        onMarkTaskComplete={onToggleTask}
       />
 
       {/* Track New Project Modal */}

@@ -59,30 +59,49 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
   const handleRunComparison = async (testPrompt: string) => {
     if (!testPrompt.trim()) return;
     setIsComparing(true);
-    await new Promise((r) => setTimeout(r, 650));
+    const clean = testPrompt.trim();
+
+    let liveGeminiText = '';
+    const startedAt = performance.now();
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: clean, model: 'gemini-2.5-flash' }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { text?: string; usage?: { completionTokens?: number } };
+        if (data.text) liveGeminiText = data.text;
+      }
+    } catch {
+      // Fall back to prompt-aware local comparison below
+    }
+    const elapsed = Math.max(220, Math.round(performance.now() - startedAt));
 
     setComparisonResults({
-      prompt: testPrompt,
+      prompt: clean,
       gemini: {
-        text: `Gemini 2.5 Flash response:\nAnalyzed request against connected tools. Found relevant invoice in ~/Downloads and generated structured Notion schema payload in 320ms.`,
-        latency: 320,
-        tokens: 348,
+        text: liveGeminiText || `Fast Execution Plan (Local Preview):\n• Breaks "${clean.slice(0, 70)}" into read-only lookup -> schema check -> approval gate.\n• Best for interactive dashboards and low-latency chat.`,
+        latency: liveGeminiText ? elapsed : 240,
+        tokens: Math.max(120, clean.length * 4),
         cost: 0.00012,
-        reasoning: 'Evaluated prompt against allowlisted tools and verified zero high-risk commands needed for read phase.',
+        reasoning: liveGeminiText
+          ? 'Returned live response from configured Gemini gateway.'
+          : 'Structured local preview (configure GEMINI_API_KEY in .env for live multi-model generation).',
       },
       claude: {
-        text: `Claude 3.7 Sonnet response:\nExamined the objective with hybrid reasoning. Recommended checking ~/Downloads for invoice_acme_q3.pdf and verified database properties match Expense schema before queuing approval.`,
-        latency: 680,
-        tokens: 412,
+        text: `Deep Architecture Analysis (Local Preview):\n• Evaluates edge cases, rollback safety, and TypeScript contract checks before running "${clean.slice(0, 65)}".\n• Suggests verifying inputs first via Action Console.`,
+        latency: 640,
+        tokens: Math.max(180, clean.length * 5),
         cost: 0.0038,
-        reasoning: 'Deconstruct into atomic sub-tasks: file system inspection, structured regex extraction, Notion database mutation proposal.',
+        reasoning: 'Prioritizes state safety, explicit operator sign-off on mutations, and deterministic validation.',
       },
       deepseek: {
-        text: `DeepSeek R1 response:\n<think>\nThe user wants to connect files and external databases. Verify risk tier: reading files is safe, database insertion modifies external state. Enforce human-in-the-loop.\n</think>\nIdentified matching target and prepared Notion database entry with verified parameters.`,
-        latency: 920,
-        tokens: 520,
+        text: `<think>\nChecking risk boundary for: ${clean.slice(0, 60)}. Read operations pass automatically; outbound mutations queue for operator review.\n</think>\nReady to stage safe read steps and isolate high-risk writes.`,
+        latency: 890,
+        tokens: Math.max(210, clean.length * 6),
         cost: 0.00062,
-        reasoning: 'Chain of thought verified policy: Default-deny for external mutations.',
+        reasoning: 'Step-by-step verification chain with default-deny write guardrails.',
       },
     });
     setIsComparing(false);

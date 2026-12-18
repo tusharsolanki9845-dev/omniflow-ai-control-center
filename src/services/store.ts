@@ -947,6 +947,43 @@ export function useOmniFlowStore(userId: string) {
     setState((prev) => ({ ...prev, projects: [project, ...prev.projects] }));
   };
 
+  const deleteProject = (projectId: string) => {
+    setState((prev) => ({ ...prev, projects: prev.projects.filter((p) => p.id !== projectId) }));
+  };
+
+  const importProjects = (incoming: AIProject[]) => {
+    if (!incoming.length) return 0;
+    let addedCount = 0;
+    setState((prev) => {
+      const existingRepos = new Set(prev.projects.map((p) => p.repoName.toLowerCase()));
+      const fresh = incoming.filter((p) => !existingRepos.has(p.repoName.toLowerCase()));
+      addedCount = fresh.length;
+      if (!fresh.length) return prev;
+      return {
+        ...prev,
+        projects: [...fresh, ...prev.projects],
+        auditLogs: [
+          {
+            id: `log-${Date.now().toString(36)}`,
+            event: 'GITHUB_PORTFOLIO_SYNC',
+            modelUsed: prev.gatewaySettings.defaultModelId,
+            tool: 'github.list_repos',
+            provider: 'GitHub API',
+            payloadHash: Math.random().toString(16).substring(2, 14) + '...',
+            status: 'SUCCESS',
+            riskLevel: 'safe',
+            argumentsDigest: `Synced ${fresh.length} public repo(s)`,
+            user: 'operator',
+            latencyMs: 95,
+            timestamp: nowTs(),
+          },
+          ...prev.auditLogs,
+        ],
+      };
+    });
+    return addedCount;
+  };
+
   const updateGatewaySettings = (newSettings: Partial<GatewaySettings>) => {
     setState((prev) => ({ ...prev, gatewaySettings: { ...prev.gatewaySettings, ...newSettings } }));
   };
@@ -1054,6 +1091,8 @@ export function useOmniFlowStore(userId: string) {
     triggerAutomation,
     toggleProjectTask,
     addProject,
+    deleteProject,
+    importProjects,
     updateGatewaySettings,
     resetToDefaults,
     addNotification,

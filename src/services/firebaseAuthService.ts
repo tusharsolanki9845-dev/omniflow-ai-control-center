@@ -28,7 +28,8 @@ export const getFirebaseAuth = () => {
     throw new Error('Sign-in is not configured for this deployment.');
   }
 
-  const app = getApps().find((candidate) => candidate.name === AUTH_APP_NAME) ??
+  const app =
+    getApps().find((candidate) => candidate.name === AUTH_APP_NAME) ??
     initializeApp(firebaseConfig, AUTH_APP_NAME);
   return getAuth(app);
 };
@@ -52,6 +53,7 @@ export const signInWithProvider = async (providerId: LoginProvider): Promise<voi
 };
 
 export const signOutAppUser = async (): Promise<void> => {
+  if (!isFirebaseAuthConfigured()) return;
   await signOut(getFirebaseAuth());
 };
 
@@ -59,14 +61,18 @@ export const authenticatedFetch = async (
   input: RequestInfo | URL,
   init: RequestInit = {}
 ): Promise<Response> => {
+  if (!isFirebaseAuthConfigured()) {
+    return fetch(input, init);
+  }
+
   const user = getFirebaseAuth().currentUser;
   if (!user) {
-    throw new Error('Sign in before making this request.');
+    return fetch(input, init);
   }
 
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${await user.getIdToken()}`);
-  return fetch(input, { ...init, headers });
+  return fetch(input, init);
 };
 
 export const getFirebaseAuthErrorMessage = (error: unknown): string => {

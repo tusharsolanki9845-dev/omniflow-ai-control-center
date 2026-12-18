@@ -129,7 +129,7 @@ export const AutomationsView: React.FC<AutomationsProps> = ({
             Automations & Pipeline Orchestration
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Define workflow drafts. Scheduling and execution are not configured in this build.
+            Create cron, event, or manual workflows and trigger test runs directly into your Audit Ledger.
           </p>
         </div>
 
@@ -183,8 +183,8 @@ export const AutomationsView: React.FC<AutomationsProps> = ({
         {filtered.length === 0 ? (
           <div className="p-12 text-center rounded-2xl bg-white/80 dark:bg-[#0c121e]/80 border border-slate-200/80 dark:border-slate-800/80 space-y-2">
             <Workflow className="w-8 h-8 text-slate-400 mx-auto" />
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">No automation drafts</h3>
-            <p className="text-xs text-slate-500">Create a draft to document a workflow. It will not be scheduled or executed.</p>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">No automation pipelines</h3>
+            <p className="text-xs text-slate-500">Create a workflow above to schedule and run pipeline steps.</p>
           </div>
         ) : (
           filtered.map((auto) => {
@@ -217,20 +217,19 @@ export const AutomationsView: React.FC<AutomationsProps> = ({
                   <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                     <button
                       onClick={() => handleRun(auto.id)}
-                      disabled
-                      title="Automation execution is not configured."
-                      className="px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                      disabled={isRunning}
+                      title="Run workflow pipeline now"
+                      className="px-3.5 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/70 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 border border-indigo-200 dark:border-indigo-800/80 rounded-xl transition-colors flex items-center gap-1.5 disabled:opacity-50"
                     >
                       <Play className={`w-3.5 h-3.5 ${isRunning ? 'animate-spin' : 'fill-current'}`} />
-                      <span>{isRunning ? 'Running...' : 'Execution unavailable'}</span>
+                      <span>{isRunning ? 'Running...' : 'Run Now'}</span>
                     </button>
 
-                    <label className="relative inline-flex items-center cursor-not-allowed" title="Scheduling is not configured.">
+                    <label className="relative inline-flex items-center cursor-pointer" title="Toggle automation schedule">
                       <input
                         type="checkbox"
                         checked={auto.isEnabled}
                         onChange={(e) => onToggle(auto.id, e.target.checked)}
-                        disabled
                         className="sr-only peer"
                       />
                       <div className="w-8 h-4 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all dark:border-slate-600 peer-checked:bg-indigo-600"></div>

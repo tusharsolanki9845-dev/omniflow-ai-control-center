@@ -9,9 +9,14 @@ import {
 interface SignInScreenProps {
   isConfigured: boolean;
   authError: string | null;
+  onContinueLocalWorkspace: () => void;
 }
 
-export const SignInScreen: React.FC<SignInScreenProps> = ({ isConfigured, authError }) => {
+export const SignInScreen: React.FC<SignInScreenProps> = ({
+  isConfigured,
+  authError,
+  onContinueLocalWorkspace,
+}) => {
   const [pendingProvider, setPendingProvider] = useState<LoginProvider | null>(null);
   const [signInError, setSignInError] = useState<string | null>(null);
 
@@ -39,8 +44,8 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ isConfigured, authEr
         </p>
 
         {!isConfigured && (
-          <p role="status" className="mt-6 rounded-xl border border-amber-700/60 bg-amber-950/40 p-3 text-sm text-amber-200">
-            Sign-in is not configured yet. The site owner must configure Firebase Authentication before users can continue.
+          <p role="status" className="mt-6 rounded-xl border border-indigo-700/50 bg-indigo-950/40 p-3 text-sm text-indigo-200">
+            Firebase OAuth isn&apos;t configured for this environment yet. You can still launch the full dashboard in Local Workspace mode below.
           </p>
         )}
         {(signInError || authError) && (
@@ -72,9 +77,18 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ isConfigured, authEr
             )}
             Continue with Google
           </button>
+          <button
+            type="button"
+            onClick={onContinueLocalWorkspace}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-900/30 transition-all hover:from-indigo-500 hover:to-violet-500"
+          >
+            Continue in Local Workspace
+          </button>
         </div>
         <p className="mt-6 text-center text-xs text-slate-500">
-          Any account supported by the enabled providers can sign in.
+          {isConfigured
+            ? 'Sign in with GitHub/Google or explore locally using browser workspace storage.'
+            : 'Workspace projects, action plans, and approvals are persisted in your browser.'}
         </p>
       </div>
     </main>

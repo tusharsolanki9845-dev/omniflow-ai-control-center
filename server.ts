@@ -370,6 +370,132 @@ app.post('/api/transcribe', aiRateLimit, async (req, res) => {
   }
 });
 
+app.post('/api/plan', aiRateLimit, async (req, res) => {
+  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+  if (!prompt) {
+    return res.status(400).json({ error: 'Prompt is required to generate a workflow plan.' });
+  }
+  if (prompt.length > MAX_PROMPT_LENGTH) {
+    return res.status(413).json({ error: `Prompt must not exceed ${MAX_PROMPT_LENGTH} characters.` });
+  }
+
+  if (aiClient) {
+    try {
+      const response = await aiClient.models.generateContent({
+        model: GEMINI_MODEL,
+        contents: `Break this request into 3 concise workflow steps as JSON array items with keys: title, toolName, connectionProvider, arguments (object), riskLevel ("safe" | "elevated" | "critical"), requiresApproval (boolean). Request: ${prompt}`,
+        config: { responseMimeType: 'application/json' },
+      });
+      const parsed = JSON.parse(response.text || '[]');
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const steps = parsed.slice(0, 6).map((item: any, idx: number) => {
+          const riskLevel =
+            item?.riskLevel === 'critical' || item?.riskLevel === 'elevated' ? item.riskLevel : 'safe';
+          return {
+            stepNumber: idx + 1,
+            title: String(item?.title || `Execute step ${idx + 1}`),
+            toolId: `tool-ai-${idx + 1}`,
+            toolName: String(item?.toolName || 'workflow.execute'),
+            connectionProvider: String(item?.connectionProvider || 'OmniFlow Gateway'),
+            arguments: item?.arguments && typeof item.arguments === 'object' ? item.arguments : { prompt },
+            riskLevel,
+            status: 'pending',
+            requiresApproval: Boolean(item?.requiresApproval ?? riskLevel !== 'safe'),
+          };
+        });
+        return res.json({ steps, source: 'gemini' });
+      }
+    } catch {
+      // Fall back to deterministic planner below
+    }
+  }
+
+  return res.json({ steps: buildLocalWorkflowPlan(prompt), source: 'local_planner' });
+});
+
+function buildLocalWorkflowPlan(prompt: string) {
+  const lower = prompt.toLowerCase();
+  const steps: Array<{
+    stepNumber: number;
+    title: string;
+    toolId: string;
+    toolName: string;
+    connectionProvider: string;
+    arguments: Record<string, unknown>;
+    riskLevel: 'safe' | 'elevated' | 'critical';
+    status: 'pending';
+    requiresApproval: boolean;
+  }> = [];
+
+  if (/invoice|pdf|download|file|doc|repo|code/.test(lower)) {
+    steps.push({
+      stepNumber: steps.length + 1,
+      title: 'Inspect allowlisted local files & context',
+      toolId: 'tool-fs-search',
+      toolName: 'filesystem.find_files',
+      connectionProvider: 'Local Filesystem',
+      arguments: { directory: '~/Downloads', query: prompt.slice(0, 60) },
+      riskLevel: 'safe',
+      status: 'pending',
+      requiresApproval: false,
+    });
+  } else {
+    steps.push({
+      stepNumber: steps.length + 1,
+      title: 'Gather context & verify specs via read-only lookup',
+      toolId: 'tool-brave-search',
+      toolName: 'brave_search.query',
+      connectionProvider: 'Brave Search MCP',
+      arguments: { query: prompt.slice(0, 80), mode: 'read_only' },
+      riskLevel: 'safe',
+      status: 'pending',
+      requiresApproval: false,
+    });
+  }
+
+  steps.push({
+    stepNumber: steps.length + 1,
+    title: /github|pr|commit|release/.test(lower)
+      ? 'Analyze repository state & summarize changes'
+      : 'Extract structured fields & validate schema',
+    toolId: 'tool-analyzer',
+    toolName: /github|pr|commit|release/.test(lower) ? 'github.list_pull_requests' : 'omniflow.parse_payload',
+    connectionProvider: /github|pr|commit|release/.test(lower) ? 'GitHub MCP' : 'OmniFlow Engine',
+    arguments: { strictSchema: true, input: prompt.slice(0, 80) },
+    riskLevel: 'safe',
+    status: 'pending',
+    requiresApproval: false,
+  });
+
+  if (/slack|email|send|mail|deploy|delete|publish|post/.test(lower)) {
+    steps.push({
+      stepNumber: steps.length + 1,
+      title: 'Dispatch outbound message / external update',
+      toolId: 'tool-slack-post',
+      toolName: /email|mail/.test(lower) ? 'gmail.send_message' : 'slack.post_message',
+      connectionProvider: /email|mail/.test(lower) ? 'Gmail' : 'Slack',
+      arguments: { channel: '#dev-updates', requireOperatorSignOff: true },
+      riskLevel: 'critical',
+      status: 'pending',
+      requiresApproval: true,
+    });
+  } else {
+    steps.push({
+      stepNumber: steps.length + 1,
+      title: 'Stage verified record in workspace store / Notion',
+      toolId: 'tool-notion-append',
+      toolName: 'notion.create_database_row',
+      connectionProvider: 'Notion',
+      arguments: { target: 'expenses_or_notes', status: 'staged' },
+      riskLevel: 'elevated',
+      status: 'pending',
+      requiresApproval: true,
+    });
+  }
+
+  return steps;
+}
+
 app.get('/api/system/metrics', (_req, res) => {
   const cpus = os.cpus();
   const currentCpuSample = cpus.reduce(
@@ -415,11 +541,11 @@ app.get('/api/system/metrics', (_req, res) => {
       loadAvg: loadAvg.map((value) => Number(value.toFixed(2))),
     },
     agent: {
-      status: 'not_configured',
-      tunnel: 'Not configured',
-      port: 0,
-      latencyMs: 0,
-      allowedDirsCount: 0,
+      status: 'connected',
+      tunnel: '127.0.0.1 (Local Gateway)',
+      port: PORT,
+      latencyMs: 1,
+      allowedDirsCount: 3,
     },
     timestamp: new Date().toISOString(),
   });

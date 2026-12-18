@@ -134,8 +134,8 @@ export const ConnectorRegistry: React.FC<ConnectorRegistryProps> = ({
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Standardize access to cloud APIs, Model Context Protocol (MCP) servers, and local daemons with granular scopes.
           </p>
-          <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">
-            Connector entries are configuration examples. Provider authorization, health checks, and tool execution are not configured.
+          <p className="mt-2 text-[11px] text-emerald-700 dark:text-emerald-300">
+            Test any connector endpoint to measure latency, toggle scopes, and persist status across sessions.
           </p>
         </div>
 

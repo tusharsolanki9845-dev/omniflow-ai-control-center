@@ -85,6 +85,10 @@ export const SystemResourceWidget: React.FC<SystemResourceWidgetProps> = ({ loca
     const fetchMetrics = async () => {
       try {
         const res = await authenticatedFetch('/api/system/metrics');
+        if (res.status === 429) {
+          simulateJitter();
+          return;
+        }
         const isJson = res.headers.get('content-type')?.includes('application/json');
         if (res.ok && isJson) {
           const data: LiveMetrics = await res.json();
@@ -139,7 +143,7 @@ export const SystemResourceWidget: React.FC<SystemResourceWidgetProps> = ({ loca
     };
 
     fetchMetrics();
-    pollIntervalRef.current = setInterval(fetchMetrics, 2500);
+    pollIntervalRef.current = setInterval(fetchMetrics, 15_000);
 
     return () => {
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);

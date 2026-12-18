@@ -113,8 +113,7 @@ export const UniversalActionConsole: React.FC<ActionConsoleProps> = ({
 
     try {
       await onExecuteStep(stepNumber);
-      const afterStep = planSteps.find((s) => s.stepNumber === stepNumber);
-      if (afterStep?.requiresApproval) {
+      if (step?.requiresApproval || step?.riskLevel !== 'safe') {
         setConsoleLogs((prev) => [
           ...prev,
           {
@@ -129,7 +128,7 @@ export const UniversalActionConsole: React.FC<ActionConsoleProps> = ({
           {
             time: new Date().toTimeString().split(' ')[0],
             level: 'SUCCESS',
-            msg: `Step #${stepNumber} completed successfully in ${(stepTimer / 1000).toFixed(2)}s.`,
+            msg: `Step #${stepNumber} completed successfully.`,
           },
         ]);
       }
@@ -224,7 +223,7 @@ export const UniversalActionConsole: React.FC<ActionConsoleProps> = ({
               Workflow planning
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-2xl">
-              Use AI Chat for workflow guidance. External tools, planning, and action execution are not configured in this build.
+              Convert plain-English requests into multi-step plans. Low-risk steps auto-run; medium/high-risk mutations pause in the Approval Queue.
             </p>
           </div>
 

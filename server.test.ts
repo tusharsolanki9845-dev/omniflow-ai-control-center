@@ -118,3 +118,23 @@ test('Firebase auth middleware accepts only verifier-approved tokens', async () 
     });
   }
 });
+
+test('plan endpoint validates prompts and generates guarded workflow steps', async () => {
+  const emptyRes = await fetch(`${baseUrl}/api/plan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: '   ' }),
+  });
+  assert.equal(emptyRes.status, 400);
+
+  const planRes = await fetch(`${baseUrl}/api/plan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: 'Read invoice PDF and send summary to Slack' }),
+  });
+  assert.equal(planRes.status, 200);
+  const data = (await planRes.json()) as { steps: Array<{ riskLevel: string; requiresApproval: boolean }> };
+  assert.ok(Array.isArray(data.steps) && data.steps.length >= 2);
+  assert.equal(data.steps[0].riskLevel, 'safe');
+  assert.equal(data.steps[data.steps.length - 1].requiresApproval, true);
+});

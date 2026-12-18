@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import type { User } from 'firebase/auth';
 import { useOmniFlowStore } from './services/store';
 import {
@@ -16,32 +16,85 @@ import { signOutGoogleDrive } from './services/googleDriveService';
 import { SignInScreen } from './components/SignInScreen';
 import { TopBar } from './components/TopBar';
 import { NavigationSidebar } from './components/NavigationSidebar';
-import { ChatWorkbench } from './components/ChatWorkbench';
-import { UniversalActionConsole } from './components/UniversalActionConsole';
-import { ApprovalQueue } from './components/ApprovalQueue';
-import { ConnectorRegistry } from './components/ConnectorRegistry';
-import { LocalAgentView } from './components/LocalAgentView';
-import { AutomationsView } from './components/AutomationsView';
-import { AuditLogView } from './components/AuditLogView';
-import { UsageAnalyticsView } from './components/UsageAnalyticsView';
-import { SettingsModal } from './components/SettingsModal';
 import { ProjectsHubView } from './components/ProjectsHubView';
-import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { useAutoTheme } from './hooks/useAutoTheme';
-import { ThemeSchedulerModal } from './components/ThemeSchedulerModal';
-import { AndroidApkModal } from './components/AndroidApkModal';
-import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
-import { GitHubUploadModal } from './components/GitHubUploadModal';
-import { VercelDeployModal } from './components/VercelDeployModal';
-import { NetlifyDeployModal } from './components/NetlifyDeployModal';
-import { NotificationCenterModal } from './components/NotificationCenterModal';
 import { NotificationToastContainer } from './components/NotificationToastContainer';
-import { GoogleDriveUploadModal } from './components/GoogleDriveUploadModal';
+import { useAutoTheme } from './hooks/useAutoTheme';
 import { FolderGit2, Terminal, Cpu, ShieldCheck, Menu } from 'lucide-react';
+
+const ChatWorkbench = lazy(() =>
+  import('./components/ChatWorkbench').then((m) => ({ default: m.ChatWorkbench }))
+);
+const UniversalActionConsole = lazy(() =>
+  import('./components/UniversalActionConsole').then((m) => ({ default: m.UniversalActionConsole }))
+);
+const ApprovalQueue = lazy(() =>
+  import('./components/ApprovalQueue').then((m) => ({ default: m.ApprovalQueue }))
+);
+const ConnectorRegistry = lazy(() =>
+  import('./components/ConnectorRegistry').then((m) => ({ default: m.ConnectorRegistry }))
+);
+const LocalAgentView = lazy(() =>
+  import('./components/LocalAgentView').then((m) => ({ default: m.LocalAgentView }))
+);
+const AutomationsView = lazy(() =>
+  import('./components/AutomationsView').then((m) => ({ default: m.AutomationsView }))
+);
+const AuditLogView = lazy(() =>
+  import('./components/AuditLogView').then((m) => ({ default: m.AuditLogView }))
+);
+const UsageAnalyticsView = lazy(() =>
+  import('./components/UsageAnalyticsView').then((m) => ({ default: m.UsageAnalyticsView }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const CommandPaletteModal = lazy(() =>
+  import('./components/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal }))
+);
+const ThemeSchedulerModal = lazy(() =>
+  import('./components/ThemeSchedulerModal').then((m) => ({ default: m.ThemeSchedulerModal }))
+);
+const AndroidApkModal = lazy(() =>
+  import('./components/AndroidApkModal').then((m) => ({ default: m.AndroidApkModal }))
+);
+const KeyboardShortcutsModal = lazy(() =>
+  import('./components/KeyboardShortcutsModal').then((m) => ({ default: m.KeyboardShortcutsModal }))
+);
+const GitHubUploadModal = lazy(() =>
+  import('./components/GitHubUploadModal').then((m) => ({ default: m.GitHubUploadModal }))
+);
+const VercelDeployModal = lazy(() =>
+  import('./components/VercelDeployModal').then((m) => ({ default: m.VercelDeployModal }))
+);
+const NetlifyDeployModal = lazy(() =>
+  import('./components/NetlifyDeployModal').then((m) => ({ default: m.NetlifyDeployModal }))
+);
+const NotificationCenterModal = lazy(() =>
+  import('./components/NotificationCenterModal').then((m) => ({ default: m.NotificationCenterModal }))
+);
+const GoogleDriveUploadModal = lazy(() =>
+  import('./components/GoogleDriveUploadModal').then((m) => ({ default: m.GoogleDriveUploadModal }))
+);
+
+const LOCAL_WORKSPACE_STORAGE_KEY = 'omniflow_local_workspace_active';
+
+type AppUser = {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+};
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
+  const [localWorkspaceActive, setLocalWorkspaceActive] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return localStorage.getItem(LOCAL_WORKSPACE_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const isConfigured = isFirebaseAuthConfigured();
@@ -65,12 +118,27 @@ export default function App() {
     );
   }, [isConfigured]);
 
+  const handleContinueLocalWorkspace = () => {
+    try {
+      localStorage.setItem(LOCAL_WORKSPACE_STORAGE_KEY, 'true');
+    } catch {
+      // Ignore storage write restriction
+    }
+    setLocalWorkspaceActive(true);
+  };
+
   const handleSignOut = async () => {
     try {
       await signOutGoogleDrive();
     } catch (error) {
       console.error('Google Drive sign-out failed:', error instanceof Error ? error.name : 'UnknownError');
     }
+    try {
+      localStorage.removeItem(LOCAL_WORKSPACE_STORAGE_KEY);
+    } catch {
+      // Ignore storage error
+    }
+    setLocalWorkspaceActive(false);
     await signOutAppUser();
   };
 
@@ -82,14 +150,34 @@ export default function App() {
     );
   }
 
-  if (!isConfigured || !user) {
-    return <SignInScreen isConfigured={isConfigured} authError={authError} />;
+  const activeUser: AppUser | null = user
+    ? { uid: user.uid, email: user.email, displayName: user.displayName }
+    : localWorkspaceActive
+      ? { uid: 'local-workspace', email: 'local@workspace', displayName: 'Local Operator' }
+      : null;
+
+  if (!activeUser) {
+    return (
+      <SignInScreen
+        isConfigured={isConfigured}
+        authError={authError}
+        onContinueLocalWorkspace={handleContinueLocalWorkspace}
+      />
+    );
   }
 
-  return <AuthenticatedApp key={user.uid} user={user} onSignOut={handleSignOut} />;
+  return <AuthenticatedApp key={activeUser.uid} user={activeUser} onSignOut={handleSignOut} />;
 }
 
-function AuthenticatedApp({ user, onSignOut }: { user: User; onSignOut: () => void }) {
+function ViewFallback() {
+  return (
+    <div className="flex h-64 items-center justify-center text-sm text-slate-500 dark:text-slate-400">
+      Loading workspace module…
+    </div>
+  );
+}
+
+function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () => void }) {
   const {
     state,
     approveAction,
@@ -134,6 +222,33 @@ function AuthenticatedApp({ user, onSignOut }: { user: User; onSignOut: () => vo
   const [isGoogleDriveModalOpen, setIsGoogleDriveModalOpen] = useState<boolean>(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState<boolean>(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
+  const [liveAgentMetrics, setLiveAgentMetrics] = useState(state.localAgent);
+
+  // Refresh live OS/gateway telemetry when opening Local Agent view
+  useEffect(() => {
+    if (activeTab !== 'files') return;
+    let active = true;
+    fetch('/api/system/metrics')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setLiveAgentMetrics((prev) => ({
+          ...prev,
+          status: data.agent?.status === 'connected' ? 'connected' : prev.status,
+          tunnelEndpoint: data.agent?.tunnel || prev.tunnelEndpoint,
+          port: data.agent?.port || prev.port,
+          cpuUsagePct: typeof data.cpuPct === 'number' ? data.cpuPct : prev.cpuUsagePct,
+          memoryUsageMb: typeof data.process?.rssMb === 'number' ? data.process.rssMb : prev.memoryUsageMb,
+          uptimeSeconds: typeof data.system?.uptimeSeconds === 'number' ? data.system.uptimeSeconds : prev.uptimeSeconds,
+        }));
+      })
+      .catch(() => {
+        // Keep stored metrics cleanly
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeTab]);
 
   // Auto-Theme Scheduler
   const {
@@ -153,21 +268,18 @@ function AuthenticatedApp({ user, onSignOut }: { user: User; onSignOut: () => vo
         activeEl instanceof HTMLTextAreaElement ||
         (activeEl as HTMLElement)?.isContentEditable;
 
-      // Command Palette (⌘K / Ctrl+K) works everywhere
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsCommandPaletteOpen((prev) => !prev);
         return;
       }
 
-      // '?' key toggles Keyboard Shortcuts Modal (when not actively typing in an input)
       if (!isInputActive && (e.key === '?' || (e.shiftKey && e.key === '/'))) {
         e.preventDefault();
         setIsShortcutsOpen((prev) => !prev);
         return;
       }
 
-      // Fast tab switching (1-9) & quick modal triggers when not typing and no modal is active
       if (
         !isInputActive &&
         !isShortcutsOpen &&
@@ -251,18 +363,15 @@ function AuthenticatedApp({ user, onSignOut }: { user: User; onSignOut: () => vo
     isNotificationsOpen,
   ]);
 
-  // Compute pending approvals count
   const pendingApprovalsCount = state.actions.filter(
     (a) => a.status === 'pending_approval'
   ).length;
 
   return (
     <div className="min-h-screen bg-[#f8fafc] dark:bg-[#080c14] text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors relative selection:bg-indigo-500/25 overflow-x-hidden">
-      {/* Modern Ambient Mesh & Aura Glow */}
       <div className="fixed inset-0 pointer-events-none z-0 modern-grid-bg opacity-40 dark:opacity-25" />
       <div className="fixed -top-48 left-1/2 -translate-x-1/2 w-[850px] h-[400px] bg-gradient-to-b from-indigo-500/12 dark:from-indigo-600/18 via-violet-500/5 to-transparent rounded-full blur-3xl pointer-events-none z-0" />
 
-      {/* Top Bar Contract (3 zones) */}
       <TopBar
         signedInUser={user.email || user.displayName || 'account'}
         onSignOut={onSignOut}
@@ -288,13 +397,12 @@ function AuthenticatedApp({ user, onSignOut }: { user: User; onSignOut: () => vo
       />
 
       <div className="flex-1 flex overflow-hidden">
-        {/* Navigation Sidebar (Desktop + Mobile Slide-Over Drawer) */}
         <NavigationSidebar
           activeTab={activeTab}
           setActiveTab={setActiveTab}
           pendingApprovalsCount={pendingApprovalsCount}
           connections={state.connections}
-          localAgent={state.localAgent}
+          localAgent={liveAgentMetrics}
           isOpenMobile={isMobileMenuOpen}
           onCloseMobile={() => setIsMobileMenuOpen(false)}
           onOpenSettings={() => setIsSettingsOpen(true)}
@@ -308,90 +416,91 @@ function AuthenticatedApp({ user, onSignOut }: { user: User; onSignOut: () => vo
           onOpenNotifications={() => setIsNotificationsOpen(true)}
         />
 
-        {/* Main Content Area */}
         <main className="flex-1 overflow-y-auto bg-slate-50/50 dark:bg-slate-950/50 min-h-[calc(100vh-3.5rem)] pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:pb-0">
-          {activeTab === 'projects' && (
-            <ProjectsHubView
-              projects={state.projects}
-              onToggleTask={toggleProjectTask}
-              onAddProject={addProject}
-              onOpenGitHubUpload={() => setIsGitHubModalOpen(true)}
-              onOpenApkModal={() => setIsApkModalOpen(true)}
-              onOpenVercelDeploy={() => setIsVercelModalOpen(true)}
-              onOpenNetlifyDeploy={() => setIsNetlifyModalOpen(true)}
-            />
-          )}
+          <Suspense fallback={<ViewFallback />}>
+            {activeTab === 'projects' && (
+              <ProjectsHubView
+                projects={state.projects}
+                onToggleTask={toggleProjectTask}
+                onAddProject={addProject}
+                onOpenGitHubUpload={() => setIsGitHubModalOpen(true)}
+                onOpenApkModal={() => setIsApkModalOpen(true)}
+                onOpenVercelDeploy={() => setIsVercelModalOpen(true)}
+                onOpenNetlifyDeploy={() => setIsNetlifyModalOpen(true)}
+              />
+            )}
 
-          {activeTab === 'chat' && (
-            <ChatWorkbench
-              models={state.models}
-              messages={state.messages}
-              connections={state.connections}
-              onSendMessage={sendChatMessage}
-              onClearMessages={clearMessages}
-              onOpenApprovals={() => setActiveTab('approvals')}
-            />
-          )}
+            {activeTab === 'chat' && (
+              <ChatWorkbench
+                models={state.models}
+                messages={state.messages}
+                connections={state.connections}
+                onSendMessage={sendChatMessage}
+                onClearMessages={clearMessages}
+                onOpenApprovals={() => setActiveTab('approvals')}
+              />
+            )}
 
-          {activeTab === 'actions' && (
-            <UniversalActionConsole
-              planSteps={[]}
-              onGeneratePlan={generatePlanFromIntent}
-              onExecuteStep={executePlanStep}
-              onOpenApprovals={() => setActiveTab('approvals')}
-            />
-          )}
+            {activeTab === 'actions' && (
+              <UniversalActionConsole
+                planSteps={state.currentPlanSteps}
+                onGeneratePlan={generatePlanFromIntent}
+                onExecuteStep={executePlanStep}
+                onOpenApprovals={() => setActiveTab('approvals')}
+              />
+            )}
 
-          {activeTab === 'approvals' && (
-            <ApprovalQueue
-              actions={state.actions}
-              onApprove={approveAction}
-              onReject={rejectAction}
-              onBatchApprove={batchApproveActions}
-              onBatchReject={batchRejectActions}
-            />
-          )}
+            {activeTab === 'approvals' && (
+              <ApprovalQueue
+                actions={state.actions}
+                onApprove={approveAction}
+                onReject={rejectAction}
+                onBatchApprove={batchApproveActions}
+                onBatchReject={batchRejectActions}
+              />
+            )}
 
-          {activeTab === 'connectors' && (
-            <ConnectorRegistry
-              connections={state.connections}
-              onTestConnection={testConnection}
-              onToggleConnection={toggleConnection}
-              onAddConnection={addConnection}
-              onOpenGoogleDrive={() => setIsGoogleDriveModalOpen(true)}
-            />
-          )}
+            {activeTab === 'connectors' && (
+              <ConnectorRegistry
+                connections={state.connections}
+                onTestConnection={testConnection}
+                onToggleConnection={toggleConnection}
+                onAddConnection={addConnection}
+                onOpenGoogleDrive={() => setIsGoogleDriveModalOpen(true)}
+              />
+            )}
 
-          {activeTab === 'files' && (
-            <LocalAgentView
-              files={state.localFiles}
-              agentConfig={state.localAgent}
-            />
-          )}
+            {activeTab === 'files' && (
+              <LocalAgentView
+                files={state.localFiles}
+                agentConfig={liveAgentMetrics}
+              />
+            )}
 
-          {activeTab === 'automations' && (
-            <AutomationsView
-              automations={state.automations}
-              onToggle={toggleAutomation}
-              onTrigger={triggerAutomation}
-              onAddAutomation={addAutomation}
-              onDeleteAutomation={deleteAutomation}
-            />
-          )}
+            {activeTab === 'automations' && (
+              <AutomationsView
+                automations={state.automations}
+                onToggle={toggleAutomation}
+                onTrigger={triggerAutomation}
+                onAddAutomation={addAutomation}
+                onDeleteAutomation={deleteAutomation}
+              />
+            )}
 
-          {activeTab === 'audit' && (
-            <AuditLogView
-              logs={state.auditLogs}
-              onOpenGoogleDrive={() => setIsGoogleDriveModalOpen(true)}
-            />
-          )}
+            {activeTab === 'audit' && (
+              <AuditLogView
+                logs={state.auditLogs}
+                onOpenGoogleDrive={() => setIsGoogleDriveModalOpen(true)}
+              />
+            )}
 
-          {activeTab === 'usage' && (
-            <UsageAnalyticsView
-              settings={state.gatewaySettings}
-              models={state.models}
-            />
-          )}
+            {activeTab === 'usage' && (
+              <UsageAnalyticsView
+                settings={state.gatewaySettings}
+                models={state.models}
+              />
+            )}
+          </Suspense>
         </main>
       </div>
 
@@ -457,114 +566,113 @@ function AuthenticatedApp({ user, onSignOut }: { user: User; onSignOut: () => vo
         </button>
       </nav>
 
-      {/* Settings Modal */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        settings={state.gatewaySettings}
-        models={state.models}
-        onUpdate={updateGatewaySettings}
-        onReset={resetToDefaults}
-      />
+      <Suspense fallback={null}>
+        {isSettingsOpen && (
+          <SettingsModal
+            isOpen={isSettingsOpen}
+            onClose={() => setIsSettingsOpen(false)}
+            settings={state.gatewaySettings}
+            models={state.models}
+            onUpdate={updateGatewaySettings}
+            onReset={resetToDefaults}
+          />
+        )}
 
-      {/* Quick Command Palette (Cmd + K) */}
-      <CommandPaletteModal
-        isOpen={isCommandPaletteOpen}
-        onClose={() => setIsCommandPaletteOpen(false)}
-        projects={state.projects}
-        auditLogs={state.auditLogs}
-        messages={state.messages}
-        onNavigate={(tab) => setActiveTab(tab)}
-        onRunScenario={(prompt) => {
-          generatePlanFromIntent(prompt);
-          setActiveTab('actions');
-        }}
-        onOpenNetlifyDeploy={() => setIsNetlifyModalOpen(true)}
-        onOpenVercelDeploy={() => setIsVercelModalOpen(true)}
-        onOpenGoogleDrive={() => setIsGoogleDriveModalOpen(true)}
-      />
+        {isCommandPaletteOpen && (
+          <CommandPaletteModal
+            isOpen={isCommandPaletteOpen}
+            onClose={() => setIsCommandPaletteOpen(false)}
+            projects={state.projects}
+            auditLogs={state.auditLogs}
+            messages={state.messages}
+            onNavigate={(tab) => setActiveTab(tab)}
+            onRunScenario={(prompt) => {
+              generatePlanFromIntent(prompt);
+              setActiveTab('actions');
+            }}
+            onOpenNetlifyDeploy={() => setIsNetlifyModalOpen(true)}
+            onOpenVercelDeploy={() => setIsVercelModalOpen(true)}
+            onOpenGoogleDrive={() => setIsGoogleDriveModalOpen(true)}
+          />
+        )}
 
-      {/* Auto-Theme Scheduler Modal */}
-      <ThemeSchedulerModal
-        isOpen={isThemeSchedulerOpen}
-        onClose={() => setIsThemeSchedulerOpen(false)}
-        config={themeConfig}
-        isDark={isDarkMode}
-        nextTransitionText={nextTransitionText}
-        onUpdateConfig={updateThemeConfig}
-        onSetMode={setThemeMode}
-      />
+        {isThemeSchedulerOpen && (
+          <ThemeSchedulerModal
+            isOpen={isThemeSchedulerOpen}
+            onClose={() => setIsThemeSchedulerOpen(false)}
+            config={themeConfig}
+            isDark={isDarkMode}
+            nextTransitionText={nextTransitionText}
+            onUpdateConfig={updateThemeConfig}
+            onSetMode={setThemeMode}
+          />
+        )}
 
-      {/* Android APK & Mobile Package Modal */}
-      <AndroidApkModal
-        isOpen={isApkModalOpen}
-        onClose={() => setIsApkModalOpen(false)}
-      />
+        {isApkModalOpen && (
+          <AndroidApkModal isOpen={isApkModalOpen} onClose={() => setIsApkModalOpen(false)} />
+        )}
 
-      {/* Keyboard Shortcuts Cheatsheet Modal (?) */}
-      <KeyboardShortcutsModal
-        isOpen={isShortcutsOpen}
-        onClose={() => setIsShortcutsOpen(false)}
-        onNavigateTab={(tab) => setActiveTab(tab)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenThemeScheduler={() => setIsThemeSchedulerOpen(true)}
-        onOpenApkModal={() => setIsApkModalOpen(true)}
-        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
-        onOpenVercelDeploy={() => setIsVercelModalOpen(true)}
-        onOpenNetlifyDeploy={() => setIsNetlifyModalOpen(true)}
-        onOpenGitHubModal={() => setIsGitHubModalOpen(true)}
-        onOpenNotifications={() => setIsNotificationsOpen(true)}
-      />
+        {isShortcutsOpen && (
+          <KeyboardShortcutsModal
+            isOpen={isShortcutsOpen}
+            onClose={() => setIsShortcutsOpen(false)}
+            onNavigateTab={(tab) => setActiveTab(tab)}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+            onOpenThemeScheduler={() => setIsThemeSchedulerOpen(true)}
+            onOpenApkModal={() => setIsApkModalOpen(true)}
+            onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+            onOpenVercelDeploy={() => setIsVercelModalOpen(true)}
+            onOpenNetlifyDeploy={() => setIsNetlifyModalOpen(true)}
+            onOpenGitHubModal={() => setIsGitHubModalOpen(true)}
+            onOpenNotifications={() => setIsNotificationsOpen(true)}
+          />
+        )}
 
-      {/* GitHub Direct Upload & Export Modal */}
-      <GitHubUploadModal
-        isOpen={isGitHubModalOpen}
-        onClose={() => setIsGitHubModalOpen(false)}
-      />
+        {isGitHubModalOpen && (
+          <GitHubUploadModal isOpen={isGitHubModalOpen} onClose={() => setIsGitHubModalOpen(false)} />
+        )}
 
-      {/* Vercel hosting requirements */}
-      <VercelDeployModal
-        isOpen={isVercelModalOpen}
-        onClose={() => setIsVercelModalOpen(false)}
-      />
+        {isVercelModalOpen && (
+          <VercelDeployModal isOpen={isVercelModalOpen} onClose={() => setIsVercelModalOpen(false)} />
+        )}
 
-      {/* Hosting requirements */}
-      <NetlifyDeployModal
-        isOpen={isNetlifyModalOpen}
-        onClose={() => setIsNetlifyModalOpen(false)}
-      />
+        {isNetlifyModalOpen && (
+          <NetlifyDeployModal isOpen={isNetlifyModalOpen} onClose={() => setIsNetlifyModalOpen(false)} />
+        )}
 
-      {/* Google Drive Direct Project Upload & Backup Modal */}
-      <GoogleDriveUploadModal
-        isOpen={isGoogleDriveModalOpen}
-        onClose={() => setIsGoogleDriveModalOpen(false)}
-        logs={state.auditLogs}
-        connections={state.connections}
-        models={state.models}
-      />
+        {isGoogleDriveModalOpen && (
+          <GoogleDriveUploadModal
+            isOpen={isGoogleDriveModalOpen}
+            onClose={() => setIsGoogleDriveModalOpen(false)}
+            logs={state.auditLogs}
+            connections={state.connections}
+            models={state.models}
+          />
+        )}
 
-      {/* Global Notifications Center Modal */}
-      <NotificationCenterModal
-        isOpen={isNotificationsOpen}
-        onClose={() => setIsNotificationsOpen(false)}
-        notifications={state.notifications}
-        soundEnabled={state.notificationSoundEnabled}
-        onToggleSound={toggleNotificationSound}
-        onMarkAsRead={markNotificationAsRead}
-        onMarkAllAsRead={markAllNotificationsAsRead}
-        onDismiss={dismissNotification}
-        onClearAll={clearAllNotifications}
-        onNavigateTab={(tab) => {
-          setActiveTab(tab);
-          setIsNotificationsOpen(false);
-        }}
-        onApproveAction={approveAction}
-        onSimulateCompleted={() => simulateTaskCompleted()}
-        onSimulateFailed={() => simulateTaskFailed()}
-        onSimulateUrgentApproval={() => simulateUrgentApproval()}
-      />
+        {isNotificationsOpen && (
+          <NotificationCenterModal
+            isOpen={isNotificationsOpen}
+            onClose={() => setIsNotificationsOpen(false)}
+            notifications={state.notifications}
+            soundEnabled={state.notificationSoundEnabled}
+            onToggleSound={toggleNotificationSound}
+            onMarkAsRead={markNotificationAsRead}
+            onMarkAllAsRead={markAllNotificationsAsRead}
+            onDismiss={dismissNotification}
+            onClearAll={clearAllNotifications}
+            onNavigateTab={(tab) => {
+              setActiveTab(tab);
+              setIsNotificationsOpen(false);
+            }}
+            onApproveAction={approveAction}
+            onSimulateCompleted={() => simulateTaskCompleted()}
+            onSimulateFailed={() => simulateTaskFailed()}
+            onSimulateUrgentApproval={() => simulateUrgentApproval()}
+          />
+        )}
+      </Suspense>
 
-      {/* Floating Global Notification Toasts */}
       <NotificationToastContainer
         notifications={state.notifications}
         onDismiss={dismissNotification}
@@ -572,7 +680,6 @@ function AuthenticatedApp({ user, onSignOut }: { user: User; onSignOut: () => vo
         onApproveAction={approveAction}
       />
 
-      {/* Offline Status Warning */}
       <OfflineIndicator />
     </div>
   );

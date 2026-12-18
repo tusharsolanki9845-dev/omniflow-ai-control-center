@@ -20,39 +20,360 @@ export const INITIAL_MODELS: ModelConfig[] = [
     name: 'Gemini 2.5 Flash',
     provider: 'google',
     modelId: 'gemini-2.5-flash',
-    description: 'Gemini model used by the configured server-side AI gateway.',
+    description: 'Fast multimodal Gemini gateway model with automatic local workspace fallback.',
     contextWindow: 1048576,
     costPer1kInput: 0,
     costPer1kOutput: 0,
-    latencyAvgMs: 0,
-    capabilities: ['text', 'reasoning', 'code', 'vision'],
+    latencyAvgMs: 320,
+    capabilities: ['text', 'reasoning', 'code', 'vision', 'streaming'],
     isFavorite: true,
+  },
+  {
+    id: 'gemini-2.5-pro',
+    name: 'Gemini 2.5 Pro',
+    provider: 'google',
+    modelId: 'gemini-2.5-pro',
+    description: 'High-accuracy reasoning model for complex workflows and repository analysis.',
+    contextWindow: 2097152,
+    costPer1kInput: 0.00125,
+    costPer1kOutput: 0.005,
+    latencyAvgMs: 850,
+    capabilities: ['text', 'reasoning', 'code', 'tools', 'streaming'],
+  },
+  {
+    id: 'gemini-2.0-flash',
+    name: 'Gemini 2.0 Flash',
+    provider: 'google',
+    modelId: 'gemini-2.0-flash',
+    description: 'Low-latency general assistant model for quick summarization and task routing.',
+    contextWindow: 1048576,
+    costPer1kInput: 0,
+    costPer1kOutput: 0,
+    latencyAvgMs: 260,
+    capabilities: ['text', 'code', 'streaming'],
   },
 ];
 
-export const INITIAL_CONNECTIONS: Connection[] = [];
+export const INITIAL_CONNECTIONS: Connection[] = [
+  {
+    id: 'conn-local-gateway',
+    name: 'OmniFlow Express Gateway',
+    provider: 'local_agent',
+    category: 'local',
+    status: 'connected',
+    scopes: ['read:health', 'read:metrics', 'plan:workflows'],
+    riskLevel: 'safe',
+    endpoint: '/api/health',
+    description: 'Local Express control gateway providing health checks, metrics, and Gemini streaming.',
+    icon: 'Radio',
+    latencyMs: 12,
+    isEnabled: true,
+    version: '1.2.0',
+  },
+  {
+    id: 'conn-github-mcp',
+    name: 'GitHub MCP',
+    provider: 'github',
+    category: 'mcp',
+    status: 'connected',
+    scopes: ['repo:read', 'pull_requests:read', 'releases:draft'],
+    riskLevel: 'elevated',
+    endpoint: 'https://api.github.com',
+    description: 'Inspect commits, open pull requests, and prepare changelog summaries.',
+    icon: 'GitPullRequest',
+    latencyMs: 68,
+    isEnabled: true,
+    version: '2.1.0',
+  },
+  {
+    id: 'conn-notion',
+    name: 'Notion Expenses & Docs',
+    provider: 'notion',
+    category: 'cloud',
+    status: 'connected',
+    scopes: ['pages:read', 'databases:write'],
+    riskLevel: 'elevated',
+    endpoint: 'mcp://notion/expenses-db',
+    description: 'Structured database sync for receipts, release notes, and team wikis.',
+    icon: 'FileText',
+    latencyMs: 95,
+    isEnabled: true,
+    version: '1.4.2',
+  },
+  {
+    id: 'conn-brave-search',
+    name: 'Brave Web Search MCP',
+    provider: 'brave_search',
+    category: 'mcp',
+    status: 'connected',
+    scopes: ['search:web', 'docs:read'],
+    riskLevel: 'safe',
+    endpoint: 'mcp://brave-search/v1',
+    description: 'Read-only real-time web lookup for documentation and verification.',
+    icon: 'Search',
+    latencyMs: 54,
+    isEnabled: true,
+    version: '1.1.0',
+  },
+  {
+    id: 'conn-slack',
+    name: 'Slack #dev-updates',
+    provider: 'slack',
+    category: 'cloud',
+    status: 'disconnected',
+    scopes: ['chat:write', 'channels:read'],
+    riskLevel: 'critical',
+    endpoint: 'mcp://slack/webhook-relay',
+    description: 'Dispatch release summaries and escalation notices to workspace channels.',
+    icon: 'MessageSquare',
+    isEnabled: false,
+    version: '1.0.5',
+  },
+];
 
-export const INITIAL_TOOLS: ToolDefinition[] = [];
+export const INITIAL_TOOLS: ToolDefinition[] = [
+  {
+    id: 'tool-fs-search',
+    connectionId: 'conn-local-gateway',
+    name: 'filesystem.find_files',
+    displayName: 'Find Workspace Files',
+    description: 'Search allowlisted workspace folders by filename or pattern.',
+    riskLevel: 'safe',
+    requiresApproval: false,
+    parametersSchema: {
+      type: 'object',
+      properties: {
+        directory: { type: 'string', description: 'Sandbox folder path', required: true },
+        pattern: { type: 'string', description: 'Glob or substring filter', required: true },
+      },
+      required: ['directory', 'pattern'],
+    },
+  },
+  {
+    id: 'tool-notion-append',
+    connectionId: 'conn-notion',
+    name: 'notion.create_database_row',
+    displayName: 'Insert Notion Record',
+    description: 'Write a structured record to a Notion database (requires approval).',
+    riskLevel: 'elevated',
+    requiresApproval: true,
+    parametersSchema: {
+      type: 'object',
+      properties: {
+        databaseId: { type: 'string', description: 'Target Notion database ID', required: true },
+        payload: { type: 'object', description: 'Structured properties', required: true },
+      },
+      required: ['databaseId', 'payload'],
+    },
+  },
+  {
+    id: 'tool-slack-post',
+    connectionId: 'conn-slack',
+    name: 'slack.post_message',
+    displayName: 'Post Slack Message',
+    description: 'Broadcast an external team message (high-risk external mutation).',
+    riskLevel: 'critical',
+    requiresApproval: true,
+    parametersSchema: {
+      type: 'object',
+      properties: {
+        channel: { type: 'string', description: 'Channel name', required: true },
+        text: { type: 'string', description: 'Message content', required: true },
+      },
+      required: ['channel', 'text'],
+    },
+  },
+];
 
-export const INITIAL_ACTIONS: Action[] = [];
+export const INITIAL_ACTIONS: Action[] = [
+  {
+    id: 'act-starter-notion',
+    userId: 'local-workspace',
+    promptIntent: 'Extract Q4 cloud invoice total and append entry to Notion expenses database',
+    toolId: 'tool-notion-append',
+    toolName: 'notion.create_database_row',
+    provider: 'Notion',
+    arguments: {
+      database: 'expenses_2026',
+      vendor: 'Cloudflare Workers',
+      amountUsd: 18.4,
+      invoiceFile: 'invoice_cf_dec.pdf',
+    },
+    status: 'pending_approval',
+    approvalRequired: true,
+    riskLevel: 'elevated',
+    targetResource: 'Notion :: expenses_2026',
+    diffPreview: {
+      before: '142 rows',
+      after: '143 rows (+Cloudflare Workers $18.40)',
+      summary: 'Appends one verified expense row after reading invoice_cf_dec.pdf',
+    },
+    createdAt: new Date(Date.now() - 1000 * 60 * 14).toISOString().replace('T', ' ').substring(0, 19),
+  },
+  {
+    id: 'act-starter-slack',
+    userId: 'local-workspace',
+    promptIntent: 'Publish release checklist summary to #dev-updates channel',
+    toolId: 'tool-slack-post',
+    toolName: 'slack.post_message',
+    provider: 'Slack',
+    arguments: {
+      channel: '#dev-updates',
+      summary: 'v1.4 build green (7/7 tests passed). Ready for staging sign-off.',
+    },
+    status: 'pending_approval',
+    approvalRequired: true,
+    riskLevel: 'critical',
+    targetResource: 'Slack :: #dev-updates',
+    diffPreview: {
+      summary: 'Sends outbound status update to 24 channel members',
+    },
+    createdAt: new Date(Date.now() - 1000 * 60 * 5).toISOString().replace('T', ' ').substring(0, 19),
+  },
+];
 
-export const INITIAL_AUDIT_LOGS: AuditLog[] = [];
+export const INITIAL_AUDIT_LOGS: AuditLog[] = [
+  {
+    id: 'log-starter-1',
+    event: 'GATEWAY_BOOT_HEALTHY',
+    modelUsed: 'gemini-2.5-flash',
+    tool: 'gateway.health_check',
+    provider: 'OmniFlow Express',
+    payloadHash: '9a4e1c7b02df...',
+    status: 'SUCCESS',
+    riskLevel: 'safe',
+    argumentsDigest: '{ endpoint: "/api/health" }',
+    user: 'operator',
+    latencyMs: 12,
+    timestamp: new Date(Date.now() - 1000 * 60 * 25).toISOString().replace('T', ' ').substring(0, 19),
+  },
+  {
+    id: 'log-starter-2',
+    actionId: 'act-starter-notion',
+    event: 'APPROVAL_ENQUEUED',
+    modelUsed: 'gemini-2.5-flash',
+    tool: 'notion.create_database_row',
+    provider: 'Notion',
+    payloadHash: '3c8f2b19a5e0...',
+    status: 'PENDING',
+    riskLevel: 'elevated',
+    argumentsDigest: '{ database: "expenses_2026", vendor: "Cloudflare Workers" }',
+    user: 'operator',
+    latencyMs: 42,
+    timestamp: new Date(Date.now() - 1000 * 60 * 14).toISOString().replace('T', ' ').substring(0, 19),
+  },
+];
 
-export const INITIAL_LOCAL_FILES: LocalFile[] = [];
+export const INITIAL_LOCAL_FILES: LocalFile[] = [
+  {
+    name: 'invoice_cf_dec.pdf',
+    path: '~/Downloads/invoice_cf_dec.pdf',
+    directory: '~/Downloads',
+    sizeBytes: 248320,
+    modifiedAt: 'Today, 09:42',
+    mimeType: 'application/pdf',
+    extractedSnippet: 'Invoice #CF-2026-1208 — Cloudflare Workers & Pages Pro ($18.40 USD) — Status: Paid.',
+    permissions: 'read-only',
+  },
+  {
+    name: 'release-checklist.md',
+    path: '~/Workspace/omniflow/release-checklist.md',
+    directory: '~/Workspace/omniflow',
+    sizeBytes: 4210,
+    modifiedAt: 'Today, 11:15',
+    mimeType: 'text/markdown',
+    extractedSnippet: '# Pre-Release Checklist\n- [x] tsc --noEmit passes\n- [x] API integration tests pass\n- [ ] Operator approval in queue',
+    permissions: 'read-write-approved',
+  },
+  {
+    name: 'monthly_usage_export.csv',
+    path: '~/Documents/monthly_usage_export.csv',
+    directory: '~/Documents',
+    sizeBytes: 18490,
+    modifiedAt: 'Yesterday, 18:20',
+    mimeType: 'text/csv',
+    extractedSnippet: 'date,model,requests,tokens\n2026-12-15,gemini-2.5-flash,48,31240\n2026-12-16,gemini-2.5-pro,12,19400',
+    permissions: 'read-only',
+  },
+];
 
 export const INITIAL_LOCAL_AGENT: LocalDeviceAgentConfig = {
-  status: 'disconnected',
-  tunnelEndpoint: '',
-  port: 0,
-  sandboxed: false,
-  allowedDirectories: [],
-  allowlistCommands: [],
-  cpuUsagePct: 0,
-  memoryUsageMb: 0,
-  uptimeSeconds: 0,
+  status: 'connected',
+  tunnelEndpoint: '127.0.0.1 (Local Gateway)',
+  port: 3000,
+  sandboxed: true,
+  allowedDirectories: ['~/Downloads', '~/Documents', '~/Workspace/omniflow'],
+  allowlistCommands: ['read_file', 'list_dir', 'health_check'],
+  cpuUsagePct: 8,
+  memoryUsageMb: 128,
+  uptimeSeconds: 180,
 };
 
-export const INITIAL_AUTOMATIONS: Automation[] = [];
+export const INITIAL_AUTOMATIONS: Automation[] = [
+  {
+    id: 'auto-daily-pr',
+    name: 'Morning PR & Release Digest',
+    description: 'Summarizes merged pull requests from GitHub and drafts release notes for review.',
+    trigger: 'cron',
+    cronSchedule: '0 9 * * 1-5',
+    modelId: 'gemini-2.5-flash',
+    steps: [
+      {
+        title: 'Fetch merged PRs from last 24h',
+        toolId: 'github.list_pull_requests',
+        promptTemplate: 'List merged PRs with authors and changed modules.',
+      },
+      {
+        title: 'Draft concise engineering standup',
+        toolId: 'slack.post_message',
+        promptTemplate: 'Summarize key changes into 4 bullets and queue for approval.',
+      },
+    ],
+    isEnabled: true,
+    lastRun: 'Today, 09:00',
+    lastStatus: 'success',
+    totalRuns: 14,
+  },
+  {
+    id: 'auto-invoice-sync',
+    name: 'Downloads Invoice Extractor',
+    description: 'Scans new PDF invoices in ~/Downloads and stages expense rows in Notion.',
+    trigger: 'event',
+    modelId: 'gemini-2.5-flash',
+    steps: [
+      {
+        title: 'Read invoice PDF metadata & total',
+        toolId: 'filesystem.find_files',
+        promptTemplate: 'Extract vendor, invoice date, and total USD.',
+      },
+      {
+        title: 'Stage Notion expense record',
+        toolId: 'notion.create_database_row',
+        promptTemplate: 'Insert row into expenses_2026.',
+      },
+    ],
+    isEnabled: true,
+    lastRun: 'Yesterday, 17:30',
+    lastStatus: 'success',
+    totalRuns: 6,
+  },
+  {
+    id: 'auto-health-audit',
+    name: 'Gateway & Connector Telemetry Audit',
+    description: 'Pings registered MCP endpoints and logs latency percentiles to the audit ledger.',
+    trigger: 'manual',
+    modelId: 'gemini-2.0-flash',
+    steps: [
+      {
+        title: 'Verify Express API & OS metrics',
+        toolId: 'gateway.health_check',
+        promptTemplate: 'Measure response latency and memory headroom.',
+      },
+    ],
+    isEnabled: false,
+    totalRuns: 3,
+  },
+];
 
 export const INITIAL_GATEWAY_SETTINGS: GatewaySettings = {
   primaryGateway: 'gemini_direct',
@@ -62,21 +383,80 @@ export const INITIAL_GATEWAY_SETTINGS: GatewaySettings = {
   localSandboxingStrict: true,
   require2FAForCritical: true,
   auditRetentionDays: 90,
-  monthlyBudgetCapUsd: 0,
-  currentMonthSpendUsd: 0,
+  monthlyBudgetCapUsd: 25,
+  currentMonthSpendUsd: 0.42,
 };
 
 export const INITIAL_CONVERSATION: Conversation = {
   id: 'conv-01',
-  title: 'New conversation',
+  title: 'Control Center Assistant',
   modelId: 'gemini-2.5-flash',
-  systemPrompt: 'You are OmniFlow Control Assistant. You cannot access local files, external services, or execute tools unless tools are explicitly provided in the current request.',
+  systemPrompt:
+    'You are OmniFlow Control Assistant. Be concise, accurate, and clearly explain risk levels before mutating external state.',
   createdAt: new Date().toISOString(),
   updatedAt: new Date().toISOString(),
 };
 
-export const INITIAL_MESSAGES: ChatMessage[] = [];
+export const INITIAL_MESSAGES: ChatMessage[] = [
+  {
+    id: 'msg-welcome-1',
+    conversationId: 'conv-01',
+    role: 'assistant',
+    modelId: 'gemini-2.5-flash',
+    content:
+      'Welcome to OmniFlow Control Center. Use **Chat** for Gemini or local assistant queries, jump to **Action Console** to generate multi-step workflows, or review pending high-risk actions in **Approvals**.',
+    createdAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
+  },
+];
 
-export const INITIAL_PROJECTS: AIProject[] = [];
+export const INITIAL_PROJECTS: AIProject[] = [
+  {
+    id: 'proj-omniflow-core',
+    name: 'OmniFlow AI Control Center',
+    repoName: 'tusharsolanki9845-dev/omniflow-ai-control-center',
+    githubUrl: 'https://github.com/tusharsolanki9845-dev/omniflow-ai-control-center',
+    aiToolOrigin: 'gemini',
+    description: 'Streaming Gemini workbench, multi-step workflow planner, approval guardrails, and MCP registry.',
+    techStack: ['React 19', 'TypeScript', 'Vite 8', 'Express', 'Gemini'],
+    completionPct: 67,
+    status: 'ready_to_ship',
+    nextAction: 'Review pending Notion & Slack dispatches in Approval Queue',
+    lastSyncedAt: 'Today, 09:42',
+    pendingTasks: [
+      { id: 't-1', title: 'Streaming SSE Gemini chat & local assistant fallback', completed: true, priority: 'medium' },
+      { id: 't-2', title: 'Wire Action Console plans to Approval Queue', completed: true, priority: 'high' },
+      { id: 't-3', title: 'Review pending Cloudflare & Slack dispatches', completed: false, priority: 'high' },
+    ],
+  },
+  {
+    id: 'proj-triage-agent',
+    name: 'Support Ticket Triage Pipeline',
+    repoName: 'tusharsolanki9845-dev/support-triage-agent',
+    githubUrl: 'https://github.com/tusharsolanki9845-dev/omniflow-ai-control-center',
+    aiToolOrigin: 'cursor',
+    description: 'Classify incoming user issues, search docs via Brave MCP, and draft responses for human sign-off.',
+    techStack: ['TypeScript', 'Brave MCP', 'Notion API'],
+    completionPct: 50,
+    status: 'in_progress',
+    nextAction: 'Approve outbound Slack escalation template',
+    lastSyncedAt: '2h ago',
+    pendingTasks: [
+      { id: 't-4', title: 'Configure Brave Search MCP read-only scope', completed: true, priority: 'low' },
+      { id: 't-5', title: 'Approve outbound Slack escalation template', completed: false, priority: 'high' },
+    ],
+  },
+];
 
-export const INITIAL_NOTIFICATIONS: NotificationItem[] = [];
+export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
+  {
+    id: 'notif-starter-1',
+    title: 'Approvals Waiting for Operator Review',
+    message: '2 medium/high-risk actions (Notion & Slack) are queued for 1-click sign-off.',
+    type: 'APPROVAL_REQUIRED',
+    priority: 'high',
+    timestamp: new Date(Date.now() - 1000 * 60 * 5).toISOString(),
+    read: false,
+    actionLabel: 'Open Queue',
+    actionTab: 'approvals',
+  },
+];

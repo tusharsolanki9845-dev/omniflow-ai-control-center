@@ -38,7 +38,6 @@ import { AuditLogExpandedDetail } from './AuditLogExpandedDetail';
 
 interface AuditLogProps {
   logs: AuditLog[];
-  onOpenGoogleDrive?: () => void;
 }
 
 export type StatusFilterType = 'ALL' | 'SUCCESS' | 'FAILED' | 'BLOCKED' | 'PENDING' | 'REJECTED';
@@ -79,7 +78,7 @@ const DEFAULT_FIELDS: ExportFieldConfig = {
   id: true,
 };
 
-export const AuditLogView: React.FC<AuditLogProps> = ({ logs, onOpenGoogleDrive }) => {
+export const AuditLogView: React.FC<AuditLogProps> = ({ logs }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilterType>('ALL');
   const [subsystemFilter, setSubsystemFilter] = useState<SubsystemCategoryType>('ALL');
@@ -503,7 +502,7 @@ export const AuditLogView: React.FC<AuditLogProps> = ({ logs, onOpenGoogleDrive 
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 text-xs font-semibold uppercase tracking-wider">
             <ScrollText className="w-4 h-4" />
             <span>Cryptographic Security Ledger</span>
@@ -517,7 +516,7 @@ export const AuditLogView: React.FC<AuditLogProps> = ({ logs, onOpenGoogleDrive 
         </div>
 
         {/* Action Button Cluster */}
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
           {/* Quick CSV */}
           <button
             onClick={quickExportCSV}
@@ -547,18 +546,6 @@ export const AuditLogView: React.FC<AuditLogProps> = ({ logs, onOpenGoogleDrive 
             <Sliders className="w-3.5 h-3.5" />
             <span>Export Options...</span>
           </button>
-
-          {/* Backup to Google Drive */}
-          {onOpenGoogleDrive && (
-            <button
-              onClick={onOpenGoogleDrive}
-              className="px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/70 border border-blue-200 dark:border-blue-800 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors flex items-center gap-1.5 shadow-xs"
-              title="Upload project snapshot and audit ledger to Google Drive"
-            >
-              <Cloud className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Backup to Drive</span>
-            </button>
-          )}
         </div>
       </div>
 

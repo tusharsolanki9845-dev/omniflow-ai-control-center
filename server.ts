@@ -632,16 +632,8 @@ app.get('/api/github/repos', async (req, res) => {
   }
 });
 
-app.get('/api/apk/info', (_req, res) =>
-  res.status(404).json({ available: false, error: 'No signed Android APK is published.' })
-);
-
-app.get(['/api/download/apk', '/omniflow-v1.2-release.apk'], (_req, res) =>
-  res.status(404).json({ error: 'No signed Android APK is published.' })
-);
-
 app.get(
-  ['/api/download/zip', '/api/download/project', '/omniflow-project.zip', '/omniflow-source-v1.2.zip'],
+  ['/api/download/zip', '/api/download/project', '/omniflow-project.zip'],
   (_req, res) => res.redirect(302, `${REPOSITORY_URL}/archive/refs/heads/main.zip`)
 );
 

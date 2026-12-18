@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   FolderGit2,
   ExternalLink,
@@ -11,6 +11,8 @@ import {
   Sparkles,
   Search,
   Trash2,
+  Download,
+  ArrowUpDown,
 } from 'lucide-react';
 import { AIProject } from '../types';
 import { TaskCompletionModal } from './TaskCompletionModal';
@@ -19,32 +21,32 @@ import { AddProjectModal } from './AddProjectModal';
 interface ProjectsHubProps {
   projects: AIProject[];
   onToggleTask: (projectId: string, taskId: string) => void;
+  onAddTask?: (projectId: string, title: string) => void;
   onAddProject?: (project: AIProject) => void;
   onDeleteProject?: (projectId: string) => void;
   onImportProjects?: (projects: AIProject[]) => number;
-  onOpenGitHubUpload?: () => void;
-  onOpenApkModal?: () => void;
-  onOpenVercelDeploy?: () => void;
-  onOpenNetlifyDeploy?: () => void;
+  onOpenBackupModal?: () => void;
 }
+
+type SortKey = 'recent' | 'completion' | 'name' | 'status';
 
 export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
   projects,
   onToggleTask,
+  onAddTask,
   onAddProject,
   onDeleteProject,
   onImportProjects,
-  onOpenGitHubUpload,
-  onOpenApkModal,
-  onOpenVercelDeploy,
-  onOpenNetlifyDeploy,
+  onOpenBackupModal,
 }) => {
   const [selectedToolFilter, setSelectedToolFilter] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<SortKey>('recent');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isAddProjectModalOpen, setIsAddProjectModalOpen] = useState<boolean>(false);
   const [githubOwner, setGithubOwner] = useState<string>('tusharsolanki9845-dev');
   const [isSyncingRepos, setIsSyncingRepos] = useState<boolean>(false);
   const [syncNotice, setSyncNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [draftTaskByProject, setDraftTaskByProject] = useState<Record<string, string>>({});
   const [taskModalState, setTaskModalState] = useState<{
     isOpen: boolean;
     project: AIProject | null;
@@ -57,8 +59,14 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
     setIsSyncingRepos(true);
     setSyncNotice(null);
     try {
-      const res = await fetch(`/api/github/repos?owner=${encodeURIComponent(githubOwner.trim() || 'tusharsolanki9845-dev')}`);
-      const data = (await res.json().catch(() => ({}))) as { repos?: AIProject[]; error?: string; owner?: string };
+      const res = await fetch(
+        `/api/github/repos?owner=${encodeURIComponent(githubOwner.trim() || 'tusharsolanki9845-dev')}`
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        repos?: AIProject[];
+        error?: string;
+        owner?: string;
+      };
       if (!res.ok || !Array.isArray(data.repos)) {
         setSyncNotice({ kind: 'err', text: data.error || 'Could not sync GitHub repositories.' });
         return;
@@ -66,9 +74,10 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
       const added = onImportProjects(data.repos);
       setSyncNotice({
         kind: 'ok',
-        text: added > 0
-          ? `Synced ${added} new GitHub repo${added === 1 ? '' : 's'} from @${data.owner}.`
-          : `All ${data.repos.length} recent repos from @${data.owner} are already tracked.`,
+        text:
+          added > 0
+            ? `Synced ${added} new GitHub repo${added === 1 ? '' : 's'} from @${data.owner}.`
+            : `All ${data.repos.length} recent repos from @${data.owner} are already tracked.`,
       });
     } catch {
       setSyncNotice({ kind: 'err', text: 'Failed to connect to GitHub sync endpoint.' });
@@ -77,50 +86,111 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
     }
   };
 
-  const filteredProjects = projects.filter((p) => {
-    const matchesTool = selectedToolFilter === 'all' || p.aiToolOrigin === selectedToolFilter;
-    if (!matchesTool) return false;
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      p.name.toLowerCase().includes(q) ||
-      p.repoName.toLowerCase().includes(q) ||
-      p.description.toLowerCase().includes(q) ||
-      p.pendingTasks.some((t) => t.title.toLowerCase().includes(q))
-    );
-  });
+  const filteredProjects = useMemo(() => {
+    const base = projects.filter((p) => {
+      const matchesTool = selectedToolFilter === 'all' || p.aiToolOrigin === selectedToolFilter;
+      if (!matchesTool) return false;
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.repoName.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q) ||
+        p.pendingTasks.some((t) => t.title.toLowerCase().includes(q))
+      );
+    });
+
+    if (sortBy === 'name') {
+      return [...base].sort((a, b) => a.name.localeCompare(b.name));
+    }
+    if (sortBy === 'completion') {
+      return [...base].sort((a, b) => b.completionPct - a.completionPct);
+    }
+    if (sortBy === 'status') {
+      const order: Record<AIProject['status'], number> = {
+        ready_to_ship: 0,
+        in_progress: 1,
+        needs_review: 2,
+        blocked: 3,
+      };
+      return [...base].sort((a, b) => order[a.status] - order[b.status]);
+    }
+    return base;
+  }, [projects, selectedToolFilter, searchQuery, sortBy]);
 
   const getToolBadge = (origin: AIProject['aiToolOrigin']) => {
     switch (origin) {
       case 'cursor':
-        return <span className="px-2 py-0.5 text-[10px] font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded border border-blue-200 dark:border-blue-800">Cursor AI</span>;
+        return (
+          <span className="px-2 py-0.5 text-[10px] font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded border border-blue-200 dark:border-blue-800">
+            Cursor AI
+          </span>
+        );
       case 'v0':
-        return <span className="px-2 py-0.5 text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded border border-slate-300 dark:border-slate-700">v0.dev</span>;
+        return (
+          <span className="px-2 py-0.5 text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded border border-slate-300 dark:border-slate-700">
+            v0.dev
+          </span>
+        );
       case 'claude_artifacts':
-        return <span className="px-2 py-0.5 text-[10px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 rounded border border-amber-200 dark:border-amber-800">Claude Artifacts</span>;
+        return (
+          <span className="px-2 py-0.5 text-[10px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 rounded border border-amber-200 dark:border-amber-800">
+            Claude Artifacts
+          </span>
+        );
       case 'bolt':
-        return <span className="px-2 py-0.5 text-[10px] font-semibold bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-400 rounded border border-purple-200 dark:border-purple-800">Bolt.new</span>;
+        return (
+          <span className="px-2 py-0.5 text-[10px] font-semibold bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-400 rounded border border-purple-200 dark:border-purple-800">
+            Bolt.new
+          </span>
+        );
+      case 'gemini':
+        return (
+          <span className="px-2 py-0.5 text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 rounded border border-indigo-200 dark:border-indigo-800">
+            Gemini
+          </span>
+        );
       default:
-        return <span className="px-2 py-0.5 text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 rounded">{origin}</span>;
+        return (
+          <span className="px-2 py-0.5 text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded">
+            {origin}
+          </span>
+        );
     }
   };
 
   const getStatusBadge = (status: AIProject['status']) => {
     switch (status) {
       case 'ready_to_ship':
-        return <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Ready to Ship</span>;
+        return (
+          <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+            <CheckCircle2 className="w-3.5 h-3.5" /> Ready to Ship
+          </span>
+        );
       case 'in_progress':
-        return <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> In Progress</span>;
+        return (
+          <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
+            <Clock className="w-3.5 h-3.5" /> In Progress
+          </span>
+        );
       case 'needs_review':
-        return <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Edits / Review Needed</span>;
+        return (
+          <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1">
+            <AlertTriangle className="w-3.5 h-3.5" /> Review Needed
+          </span>
+        );
       case 'blocked':
-        return <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Blocked</span>;
+        return (
+          <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+            <AlertTriangle className="w-3.5 h-3.5" /> Blocked
+          </span>
+        );
     }
   };
 
   return (
-    <div className="p-6 md:p-8 max-w-6xl mx-auto space-y-8">
-      {/* Single clean Header + GitHub Sync Controls */}
+    <div className="p-6 md:p-8 max-w-6xl mx-auto space-y-6">
+      {/* Header + GitHub Sync */}
       <div className="flex flex-col gap-4 rounded-2xl border border-slate-200/80 bg-white/80 p-5 shadow-xs dark:border-slate-800/80 dark:bg-[#0d1322]/80 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -132,34 +202,27 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
               Track, build & ship your AI projects
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Manage repos across Cursor, Gemini, v0, Bolt, and Claude — sync live GitHub repositories or generate milestone drafts.
+              Manage repositories across Gemini, Cursor, v0, Bolt, and Claude — sync live GitHub repos or complete milestones.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {onOpenGitHubUpload && (
+            {onOpenBackupModal && (
               <button
-                onClick={onOpenGitHubUpload}
+                onClick={onOpenBackupModal}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
               >
-                <Github className="w-3.5 h-3.5" />
-                <span>OmniFlow Repo</span>
+                <Download className="w-3.5 h-3.5 text-indigo-500" />
+                <span>Backup & Export</span>
               </button>
             )}
-            {onOpenApkModal && (
+            {onAddProject && (
               <button
-                onClick={onOpenApkModal}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                onClick={() => setIsAddProjectModalOpen(true)}
+                className="px-3.5 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors flex items-center gap-1.5 shadow-xs"
               >
-                Install App
-              </button>
-            )}
-            {onOpenVercelDeploy && (
-              <button
-                onClick={onOpenVercelDeploy}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                Deploy Guide
+                <Plus className="w-3.5 h-3.5" />
+                <span>Track New AI Project</span>
               </button>
             )}
           </div>
@@ -191,7 +254,9 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
               <span
                 role="status"
                 className={`text-xs font-medium ${
-                  syncNotice.kind === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                  syncNotice.kind === 'ok'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
                 }`}
               >
                 {syncNotice.text}
@@ -201,73 +266,32 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
         )}
       </div>
 
-      {/* Filter Tabs by AI Tool Origin & Search */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs font-medium">
+      {/* Filter Pills, Search & Sort */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs font-medium flex-wrap">
+          {[
+            { id: 'all', label: `All Projects (${projects.length})` },
+            { id: 'gemini', label: 'Gemini' },
+            { id: 'cursor', label: 'Cursor' },
+            { id: 'v0', label: 'v0' },
+            { id: 'claude_artifacts', label: 'Claude' },
+            { id: 'bolt', label: 'Bolt' },
+          ].map((tab) => (
             <button
-              onClick={() => setSelectedToolFilter('all')}
+              key={tab.id}
+              onClick={() => setSelectedToolFilter(tab.id)}
               className={`px-3 py-1.5 rounded-md transition-colors ${
-                selectedToolFilter === 'all'
+                selectedToolFilter === tab.id
                   ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
               }`}
             >
-              All Projects ({projects.length})
+              {tab.label}
             </button>
-            <button
-              onClick={() => setSelectedToolFilter('cursor')}
-              className={`px-3 py-1.5 rounded-md transition-colors ${
-                selectedToolFilter === 'cursor'
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-              }`}
-            >
-              Cursor
-            </button>
-            <button
-              onClick={() => setSelectedToolFilter('v0')}
-              className={`px-3 py-1.5 rounded-md transition-colors ${
-                selectedToolFilter === 'v0'
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-              }`}
-            >
-              v0
-            </button>
-            <button
-              onClick={() => setSelectedToolFilter('claude_artifacts')}
-              className={`px-3 py-1.5 rounded-md transition-colors ${
-                selectedToolFilter === 'claude_artifacts'
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-              }`}
-            >
-              Claude
-            </button>
-            <button
-              onClick={() => setSelectedToolFilter('gemini')}
-              className={`px-3 py-1.5 rounded-md transition-colors ${
-                selectedToolFilter === 'gemini'
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-              }`}
-            >
-              Gemini
-            </button>
-            <button
-              onClick={() => setSelectedToolFilter('bolt')}
-              className={`px-3 py-1.5 rounded-md transition-colors ${
-                selectedToolFilter === 'bolt'
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-              }`}
-            >
-              Bolt
-            </button>
-          </div>
+          ))}
+        </div>
 
-          {/* Quick search input */}
+        <div className="flex items-center gap-2 flex-wrap">
           <div className="relative">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
@@ -275,22 +299,24 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
               placeholder="Search repos, tasks..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8 pr-3 py-1.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 w-44 sm:w-56"
+              className="pl-8 pr-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 w-44 sm:w-52"
             />
           </div>
-        </div>
 
-        <div className="flex items-center gap-2">
-          {onAddProject && (
-            <button
-              onClick={() => setIsAddProjectModalOpen(true)}
-              className="px-3 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors flex items-center gap-1.5 shadow-xs"
+          <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs">
+            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+            <select
+              aria-label="Sort projects"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortKey)}
+              className="bg-transparent text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Track New AI Project</span>
-            </button>
-          )}
-
+              <option value="recent" className="bg-white dark:bg-slate-900">Sort: Recent</option>
+              <option value="completion" className="bg-white dark:bg-slate-900">Sort: Completion %</option>
+              <option value="name" className="bg-white dark:bg-slate-900">Sort: Name (A–Z)</option>
+              <option value="status" className="bg-white dark:bg-slate-900">Sort: Status</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -299,28 +325,26 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
         {filteredProjects.length === 0 && (
           <div className="col-span-full rounded-2xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700">
             <FolderGit2 className="mx-auto h-8 w-8 text-slate-400" />
-            <h2 className="mt-3 text-sm font-semibold text-slate-800 dark:text-slate-200">No projects yet</h2>
-            <p className="mt-1 text-xs text-slate-500">Add a project to keep its milestones and task notes in this browser.</p>
+            <h2 className="mt-3 text-sm font-semibold text-slate-800 dark:text-slate-200">No matching projects</h2>
+            <p className="mt-1 text-xs text-slate-500">Add a project, sync GitHub repos, or clear filters.</p>
           </div>
         )}
         {filteredProjects.map((proj) => {
+          const inlineTitle = draftTaskByProject[proj.id] || '';
           return (
             <div
               key={proj.id}
               className="p-5 sm:p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[#0d1322]/80 backdrop-blur-md shadow-xs hover:shadow-lg dark:hover:shadow-indigo-950/25 hover:border-indigo-500/40 dark:hover:border-indigo-500/30 flex flex-col justify-between space-y-4 transition-all duration-200 group"
             >
               <div className="space-y-3">
-                {/* Header row */}
                 <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1">
+                  <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">
-                        {proj.name}
-                      </h3>
+                      <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">{proj.name}</h3>
                       {getToolBadge(proj.aiToolOrigin)}
                     </div>
-                    <div className="flex items-center gap-2 text-xs font-mono text-slate-500">
-                      <span>{proj.repoName}</span>
+                    <div className="flex items-center gap-2 text-xs font-mono text-slate-500 flex-wrap">
+                      <span className="truncate">{proj.repoName}</span>
                       {proj.liveUrl && (
                         <>
                           <span>·</span>
@@ -337,14 +361,10 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
                       )}
                     </div>
                   </div>
-
                 </div>
 
-                <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
-                  {proj.description}
-                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">{proj.description}</p>
 
-                {/* Progress bar */}
                 <div className="space-y-1">
                   <div className="flex justify-between text-[11px] font-mono tabular-nums">
                     <span className="text-slate-500">Completion</span>
@@ -358,16 +378,14 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
                   </div>
                 </div>
 
-                {/* Next action callout */}
                 <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-xs">
                   <span className="font-bold text-slate-700 dark:text-slate-300">Next Step: </span>
                   <span className="text-slate-600 dark:text-slate-400">{proj.nextAction}</span>
                 </div>
 
-                {/* Pending Tasks Checklist */}
                 <div className="space-y-1.5 pt-1">
                   <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                    Milestones to Complete ({proj.pendingTasks.filter((t) => t.completed).length}/{proj.pendingTasks.length})
+                    Milestones ({proj.pendingTasks.filter((t) => t.completed).length}/{proj.pendingTasks.length})
                   </div>
                   <div className="space-y-1">
                     {proj.pendingTasks.map((task) => (
@@ -384,9 +402,7 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
                           />
                           <span
                             className={`truncate ${
-                              task.completed
-                                ? 'line-through text-slate-400'
-                                : 'text-slate-800 dark:text-slate-200'
+                              task.completed ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'
                             }`}
                           >
                             {task.title}
@@ -395,7 +411,14 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
 
                         {!task.completed && (
                           <button
-                            onClick={() => setTaskModalState({ isOpen: true, project: proj, taskTitle: task.title, taskId: task.id })}
+                            onClick={() =>
+                              setTaskModalState({
+                                isOpen: true,
+                                project: proj,
+                                taskTitle: task.title,
+                                taskId: task.id,
+                              })
+                            }
                             className="opacity-0 group-hover:opacity-100 focus:opacity-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 rounded transition-all shrink-0"
                           >
                             Complete with AI &rarr;
@@ -404,10 +427,37 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
                       </div>
                     ))}
                   </div>
+
+                  {onAddTask && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!inlineTitle.trim()) return;
+                        onAddTask(proj.id, inlineTitle);
+                        setDraftTaskByProject((prev) => ({ ...prev, [proj.id]: '' }));
+                      }}
+                      className="flex items-center gap-1.5 pt-1"
+                    >
+                      <input
+                        type="text"
+                        value={inlineTitle}
+                        onChange={(e) => setDraftTaskByProject((prev) => ({ ...prev, [proj.id]: e.target.value }))}
+                        placeholder="+ Add milestone..."
+                        aria-label={`Add milestone to ${proj.name}`}
+                        className="min-w-0 flex-1 rounded-md border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/60 px-2.5 py-1 text-[11px] text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!inlineTitle.trim()}
+                        className="px-2 py-1 rounded-md bg-slate-200 dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-indigo-600 hover:text-white disabled:opacity-40 transition-colors"
+                      >
+                        Add
+                      </button>
+                    </form>
+                  )}
                 </div>
               </div>
 
-              {/* Card Footer Actions */}
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
                 {getStatusBadge(proj.status)}
 
@@ -454,7 +504,6 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
         })}
       </div>
 
-      {/* Interactive Task Completion Modal */}
       <TaskCompletionModal
         isOpen={taskModalState.isOpen}
         onClose={() => setTaskModalState({ isOpen: false, project: null, taskTitle: '', taskId: null })}
@@ -464,7 +513,6 @@ export const ProjectsHubView: React.FC<ProjectsHubProps> = ({
         onMarkTaskComplete={onToggleTask}
       />
 
-      {/* Track New Project Modal */}
       {onAddProject && (
         <AddProjectModal
           isOpen={isAddProjectModalOpen}

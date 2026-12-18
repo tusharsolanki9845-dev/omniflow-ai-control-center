@@ -9,17 +9,11 @@ import {
   BarChart3,
   Sliders,
   Radio,
-  CheckCircle2,
-  HardDrive,
   FolderGit2,
-  User,
-  Github,
   X,
-  Smartphone,
   Download,
   Keyboard,
   Bell,
-  Cloud,
 } from 'lucide-react';
 import { Connection, LocalDeviceAgentConfig } from '../types';
 import { SystemResourceWidget } from './SystemResourceWidget';
@@ -34,12 +28,8 @@ interface SidebarProps {
   isOpenMobile?: boolean;
   onCloseMobile?: () => void;
   onOpenSettings: () => void;
-  onOpenApkModal?: () => void;
   onOpenShortcuts?: () => void;
-  onOpenGitHubUpload?: () => void;
-  onOpenVercelDeploy?: () => void;
-  onOpenNetlifyDeploy?: () => void;
-  onOpenGoogleDrive?: () => void;
+  onOpenBackupModal?: () => void;
   unreadNotificationsCount?: number;
   onOpenNotifications?: () => void;
 }
@@ -54,12 +44,8 @@ export const NavigationSidebar: React.FC<SidebarProps> = ({
   isOpenMobile = false,
   onCloseMobile,
   onOpenSettings,
-  onOpenApkModal,
   onOpenShortcuts,
-  onOpenGitHubUpload,
-  onOpenVercelDeploy,
-  onOpenNetlifyDeploy,
-  onOpenGoogleDrive,
+  onOpenBackupModal,
   unreadNotificationsCount = 0,
   onOpenNotifications,
 }) => {
@@ -206,110 +192,25 @@ export const NavigationSidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* Footer lockup: Android APK button, Live System Resource Monitor & User Profile */}
+      {/* Footer: Live System Telemetry & Workspace Backup */}
       <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-        {/* Quick Android APK Download Button in Sidebar */}
-        {onOpenApkModal && (
-          <button
-            onClick={() => {
-              onOpenApkModal();
-              if (onCloseMobile) onCloseMobile();
-            }}
-            className="w-full flex items-center justify-between p-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 text-emerald-800 dark:text-emerald-200 text-xs font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors shadow-2xs"
-          >
-            <div className="flex items-center gap-2">
-              <Smartphone className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Download Android APK</span>
-            </div>
-            <span className="text-[10px] font-mono bg-emerald-600 text-white px-1.5 py-0.5 rounded">
-              .apk
-            </span>
-          </button>
-        )}
-
-        {/* Live System Resource Monitoring Widget */}
         <SystemResourceWidget localAgent={localAgent} />
 
-        {/* Push to GitHub Button */}
-        {onOpenGitHubUpload && (
+        {onOpenBackupModal && (
           <button
             onClick={() => {
-              onOpenGitHubUpload();
+              onOpenBackupModal();
               if (onCloseMobile) onCloseMobile();
             }}
-            className="w-full flex items-center justify-between p-2 rounded-xl bg-slate-900 text-white dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700/80 border border-slate-700 text-xs font-semibold transition-colors shadow-2xs"
+            className="w-full flex items-center justify-between p-2.5 rounded-xl bg-slate-900 text-white dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 border border-slate-700 text-xs font-semibold transition-colors shadow-2xs"
           >
             <div className="flex items-center gap-2">
-              <Github className="w-4 h-4 text-white" />
-              <span>Push to GitHub</span>
+              <Download className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Backup & Export</span>
             </div>
-            <span className="text-[10px] font-mono bg-indigo-600 px-1.5 py-0.5 rounded">
-              @tushar
-            </span>
+            <span className="text-[10px] font-mono bg-indigo-600 px-1.5 py-0.5 rounded">JSON</span>
           </button>
         )}
-
-        {/* Deploy to Vercel Button */}
-        {onOpenVercelDeploy && (
-          <button
-            onClick={() => {
-              onOpenVercelDeploy();
-              if (onCloseMobile) onCloseMobile();
-            }}
-            className="w-full flex items-center justify-between p-2 rounded-xl bg-black text-white hover:bg-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900 border border-slate-800 text-xs font-semibold transition-colors shadow-2xs"
-          >
-            <div className="flex items-center gap-2">
-              <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
-                <path d="M12 1L24 22H0L12 1Z" />
-              </svg>
-              <span>Deploy to Vercel</span>
-            </div>
-            <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/80 px-1.5 py-0.5 rounded border border-emerald-850">
-              Live
-            </span>
-          </button>
-        )}
-
-        {/* Hosting requirements */}
-        {onOpenNetlifyDeploy && (
-          <button
-            onClick={() => {
-              onOpenNetlifyDeploy();
-              if (onCloseMobile) onCloseMobile();
-            }}
-            className="w-full flex items-center justify-between p-2 rounded-xl bg-teal-950/90 text-teal-100 hover:bg-teal-900 border border-teal-800/80 text-xs font-semibold transition-colors shadow-2xs"
-          >
-            <div className="flex items-center gap-2">
-              <svg className="w-3.5 h-3.5 fill-current text-teal-400" viewBox="0 0 24 24">
-                <path d="M6.49 19.09h-.12a.68.68 0 0 1-.58-.69V5.6a.68.68 0 0 1 .58-.69h.12a.7.7 0 0 1 .6.35l7.91 13.83zm10.9-1.28l-4.1-7.17 4.1-7.17a.69.69 0 0 1 1.2 0l4.1 7.17-4.1 7.17a.69.69 0 0 1-1.2 0zM12 9.43L8.85 3.93a.7.7 0 0 1 .61-1.05h6.08a.7.7 0 0 1 .61 1.05L13 9.43a1.15 1.15 0 0 1-1 0z" />
-              </svg>
-              <span>Hosting options</span>
-            </div>
-            <span className="text-[10px] font-mono text-teal-300 bg-teal-900/90 px-1.5 py-0.5 rounded border border-teal-700">
-              Info
-            </span>
-          </button>
-        )}
-
-        {/* Google Drive Upload & Backup Button */}
-        {onOpenGoogleDrive && (
-          <button
-            onClick={() => {
-              onOpenGoogleDrive();
-              if (onCloseMobile) onCloseMobile();
-            }}
-            className="w-full flex items-center justify-between p-2 rounded-xl bg-blue-50/80 text-blue-900 dark:bg-blue-950/70 dark:text-blue-100 hover:bg-blue-100 dark:hover:bg-blue-900/80 border border-blue-200 dark:border-blue-800 text-xs font-semibold transition-colors shadow-2xs"
-          >
-            <div className="flex items-center gap-2">
-              <Cloud className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Google Drive Backup</span>
-            </div>
-            <span className="text-[10px] font-mono text-blue-600 dark:text-blue-300 bg-blue-100 dark:bg-blue-900/80 px-1.5 py-0.5 rounded border border-blue-200 dark:border-blue-700">
-              Drive v3
-            </span>
-          </button>
-        )}
-
       </div>
     </>
   );

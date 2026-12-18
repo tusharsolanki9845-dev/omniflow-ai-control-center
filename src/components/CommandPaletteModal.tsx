@@ -40,9 +40,7 @@ interface CommandPaletteProps {
   onNavigate: (tab: string) => void;
   onRunScenario: (prompt: string) => void;
   onOpenShortcuts?: () => void;
-  onOpenNetlifyDeploy?: () => void;
-  onOpenVercelDeploy?: () => void;
-  onOpenGoogleDrive?: () => void;
+  onOpenBackupModal?: () => void;
 }
 
 type SearchCategory = 'all' | 'projects' | 'audit' | 'chat' | 'commands';
@@ -69,9 +67,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteProps> = ({
   onNavigate,
   onRunScenario,
   onOpenShortcuts,
-  onOpenNetlifyDeploy,
-  onOpenVercelDeploy,
-  onOpenGoogleDrive,
+  onOpenBackupModal,
 }) => {
   const [query, setQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<SearchCategory>('all');
@@ -351,55 +347,19 @@ export const CommandPaletteModal: React.FC<CommandPaletteProps> = ({
       }
     });
 
-    // 6. Direct Deployment Commands
-    if (onOpenNetlifyDeploy && matches(['deploy', 'live', 'netlify', 'nestify', 'cloud', 'hosting'])) {
+    if (onOpenBackupModal && matches(['backup', 'export', 'restore', 'download', 'json', 'source', 'github', 'deploy'])) {
       results.push({
-        id: 'cmd-deploy-netlify',
+        id: 'cmd-workspace-backup',
         category: 'nav',
-        categoryLabel: 'Deployment',
-        title: 'View hosting requirements',
-        subtitle: 'See the Node.js and container requirements for deploying OmniFlow',
-        badge: 'Hosting',
-        badgeColor: 'bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300',
-        icon: Rocket,
+        categoryLabel: 'Workspace',
+        title: 'Backup & Export Workspace',
+        subtitle: 'Export JSON backup, restore state, or download source bundle',
+        badge: 'JSON',
+        badgeColor: 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300',
+        icon: Download,
         action: () => {
           onClose();
-          onOpenNetlifyDeploy();
-        },
-      });
-    }
-
-    if (onOpenVercelDeploy && matches(['deploy', 'live', 'vercel', 'portfolio', 'production'])) {
-      results.push({
-        id: 'cmd-deploy-vercel',
-        category: 'nav',
-        categoryLabel: 'Deployment',
-        title: 'View Vercel hosting requirements',
-        subtitle: 'Review how this app depends on a Node.js server',
-        badge: 'Hosting',
-        badgeColor: 'bg-black dark:bg-slate-800 text-white',
-        icon: Rocket,
-        action: () => {
-          onClose();
-          onOpenVercelDeploy();
-        },
-      });
-    }
-
-    // 7. Google Drive Backup Command
-    if (onOpenGoogleDrive && matches(['google drive', 'drive', 'upload', 'backup', 'export drive', 'google', 'cloud backup', 'drive v3'])) {
-      results.push({
-        id: 'cmd-google-drive',
-        category: 'nav',
-        categoryLabel: 'Google Workspace',
-        title: 'Upload Project to Google Drive',
-        subtitle: 'Backup complete source files, config, and audit ledger to Google Drive',
-        badge: 'Drive v3',
-        badgeColor: 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300',
-        icon: Cloud,
-        action: () => {
-          onClose();
-          onOpenGoogleDrive();
+          onOpenBackupModal();
         },
       });
     }
@@ -415,9 +375,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteProps> = ({
     onNavigate,
     onRunScenario,
     onClose,
-    onOpenNetlifyDeploy,
-    onOpenVercelDeploy,
-    onOpenGoogleDrive,
+    onOpenBackupModal,
   ]);
 
   // Filter results by active tab

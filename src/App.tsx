@@ -12,7 +12,6 @@ import {
   signOutAppUser,
   subscribeToAppAuth,
 } from './services/firebaseAuthService';
-import { signOutGoogleDrive } from './services/googleDriveService';
 import { SignInScreen, type LocalAccountInput } from './components/SignInScreen';
 import { TopBar } from './components/TopBar';
 import { NavigationSidebar } from './components/NavigationSidebar';
@@ -55,26 +54,14 @@ const CommandPaletteModal = lazy(() =>
 const ThemeSchedulerModal = lazy(() =>
   import('./components/ThemeSchedulerModal').then((m) => ({ default: m.ThemeSchedulerModal }))
 );
-const AndroidApkModal = lazy(() =>
-  import('./components/AndroidApkModal').then((m) => ({ default: m.AndroidApkModal }))
-);
 const KeyboardShortcutsModal = lazy(() =>
   import('./components/KeyboardShortcutsModal').then((m) => ({ default: m.KeyboardShortcutsModal }))
 );
-const GitHubUploadModal = lazy(() =>
-  import('./components/GitHubUploadModal').then((m) => ({ default: m.GitHubUploadModal }))
-);
-const VercelDeployModal = lazy(() =>
-  import('./components/VercelDeployModal').then((m) => ({ default: m.VercelDeployModal }))
-);
-const NetlifyDeployModal = lazy(() =>
-  import('./components/NetlifyDeployModal').then((m) => ({ default: m.NetlifyDeployModal }))
+const WorkspaceBackupModal = lazy(() =>
+  import('./components/WorkspaceBackupModal').then((m) => ({ default: m.WorkspaceBackupModal }))
 );
 const NotificationCenterModal = lazy(() =>
   import('./components/NotificationCenterModal').then((m) => ({ default: m.NotificationCenterModal }))
-);
-const GoogleDriveUploadModal = lazy(() =>
-  import('./components/GoogleDriveUploadModal').then((m) => ({ default: m.GoogleDriveUploadModal }))
 );
 
 const LOCAL_WORKSPACE_STORAGE_KEY = 'omniflow_local_workspace_active';
@@ -141,11 +128,6 @@ export default function App() {
 
   const handleSignOut = async () => {
     try {
-      await signOutGoogleDrive();
-    } catch (error) {
-      console.error('Google Drive sign-out failed:', error instanceof Error ? error.name : 'UnknownError');
-    }
-    try {
       localStorage.removeItem(LOCAL_WORKSPACE_STORAGE_KEY);
       localStorage.removeItem(LOCAL_ACCOUNT_STORAGE_KEY);
     } catch {
@@ -208,11 +190,12 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
     triggerAutomation,
     toggleProjectTask,
     addProject,
+    addProjectTask,
     deleteProject,
     importProjects,
+    importWorkspaceBackup,
     updateGatewaySettings,
     resetToDefaults,
-    addNotification,
     markNotificationAsRead,
     markAllNotificationsAsRead,
     dismissNotification,
@@ -227,17 +210,12 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [isThemeSchedulerOpen, setIsThemeSchedulerOpen] = useState<boolean>(false);
-  const [isApkModalOpen, setIsApkModalOpen] = useState<boolean>(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
-  const [isGitHubModalOpen, setIsGitHubModalOpen] = useState<boolean>(false);
-  const [isVercelModalOpen, setIsVercelModalOpen] = useState<boolean>(false);
-  const [isNetlifyModalOpen, setIsNetlifyModalOpen] = useState<boolean>(false);
-  const [isGoogleDriveModalOpen, setIsGoogleDriveModalOpen] = useState<boolean>(false);
+  const [isBackupModalOpen, setIsBackupModalOpen] = useState<boolean>(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState<boolean>(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [liveAgentMetrics, setLiveAgentMetrics] = useState(state.localAgent);
 
-  // Refresh live OS/gateway telemetry when opening Local Agent view
   useEffect(() => {
     if (activeTab !== 'files') return;
     let active = true;
@@ -263,7 +241,6 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
     };
   }, [activeTab]);
 
-  // Auto-Theme Scheduler
   const {
     config: themeConfig,
     isDark: isDarkMode,
@@ -272,7 +249,6 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
     updateConfig: updateThemeConfig,
   } = useAutoTheme();
 
-  // Global Keyboard Shortcuts (⌘K, ?, 1-9, T, S, A)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement;
@@ -299,7 +275,7 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
         !isCommandPaletteOpen &&
         !isSettingsOpen &&
         !isThemeSchedulerOpen &&
-        !isApkModalOpen
+        !isBackupModalOpen
       ) {
         const tabMap: Record<string, string> = {
           '1': 'projects',
@@ -331,27 +307,9 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
           return;
         }
 
-        if (e.key.toLowerCase() === 'a' && !e.metaKey && !e.ctrlKey) {
+        if (e.key.toLowerCase() === 'b' && !e.metaKey && !e.ctrlKey) {
           e.preventDefault();
-          setIsApkModalOpen(true);
-          return;
-        }
-
-        if (e.key.toLowerCase() === 'v' && !e.metaKey && !e.ctrlKey) {
-          e.preventDefault();
-          setIsVercelModalOpen(true);
-          return;
-        }
-
-        if (e.key.toLowerCase() === 'l' && !e.metaKey && !e.ctrlKey) {
-          e.preventDefault();
-          setIsNetlifyModalOpen(true);
-          return;
-        }
-
-        if (e.key.toLowerCase() === 'g' && !e.metaKey && !e.ctrlKey) {
-          e.preventDefault();
-          setIsGitHubModalOpen(true);
+          setIsBackupModalOpen(true);
           return;
         }
 
@@ -365,20 +323,10 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [
-    isShortcutsOpen,
-    isCommandPaletteOpen,
-    isSettingsOpen,
-    isThemeSchedulerOpen,
-    isApkModalOpen,
-    isVercelModalOpen,
-    isGitHubModalOpen,
-    isNotificationsOpen,
-  ]);
+  }, [isShortcutsOpen, isCommandPaletteOpen, isSettingsOpen, isThemeSchedulerOpen, isBackupModalOpen, isNotificationsOpen]);
 
-  const pendingApprovalsCount = state.actions.filter(
-    (a) => a.status === 'pending_approval'
-  ).length;
+  const pendingApprovalsCount = state.actions.filter((a) => a.status === 'pending_approval').length;
+  const accountLabel = user.email || user.displayName || 'account';
 
   return (
     <div className="min-h-screen bg-[#f8fafc] dark:bg-[#080c14] text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors relative selection:bg-indigo-500/25 overflow-x-hidden">
@@ -386,7 +334,7 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
       <div className="fixed -top-48 left-1/2 -translate-x-1/2 w-[850px] h-[400px] bg-gradient-to-b from-indigo-500/12 dark:from-indigo-600/18 via-violet-500/5 to-transparent rounded-full blur-3xl pointer-events-none z-0" />
 
       <TopBar
-        signedInUser={user.email || user.displayName || 'account'}
+        signedInUser={accountLabel}
         onSignOut={onSignOut}
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -397,14 +345,9 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
         onSetThemeMode={setThemeMode}
         onOpenThemeScheduler={() => setIsThemeSchedulerOpen(true)}
         onToggleMobileMenu={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-        onOpenApkModal={() => setIsApkModalOpen(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
-        onOpenShortcuts={() => setIsShortcutsOpen(true)}
-        onOpenGitHubUpload={() => setIsGitHubModalOpen(true)}
-        onOpenVercelDeploy={() => setIsVercelModalOpen(true)}
-        onOpenNetlifyDeploy={() => setIsNetlifyModalOpen(true)}
-        onOpenGoogleDrive={() => setIsGoogleDriveModalOpen(true)}
+        onOpenBackupModal={() => setIsBackupModalOpen(true)}
         unreadNotificationsCount={state.notifications.filter((n) => !n.read).length}
         onOpenNotifications={() => setIsNotificationsOpen(true)}
       />
@@ -420,29 +363,23 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
           isOpenMobile={isMobileMenuOpen}
           onCloseMobile={() => setIsMobileMenuOpen(false)}
           onOpenSettings={() => setIsSettingsOpen(true)}
-          onOpenApkModal={() => setIsApkModalOpen(true)}
           onOpenShortcuts={() => setIsShortcutsOpen(true)}
-          onOpenGitHubUpload={() => setIsGitHubModalOpen(true)}
-          onOpenVercelDeploy={() => setIsVercelModalOpen(true)}
-          onOpenNetlifyDeploy={() => setIsNetlifyModalOpen(true)}
-          onOpenGoogleDrive={() => setIsGoogleDriveModalOpen(true)}
+          onOpenBackupModal={() => setIsBackupModalOpen(true)}
           unreadNotificationsCount={state.notifications.filter((n) => !n.read).length}
           onOpenNotifications={() => setIsNotificationsOpen(true)}
         />
 
-        <main className="flex-1 overflow-y-auto bg-slate-50/50 dark:bg-slate-950/50 min-h-[calc(100vh-3.5rem)] pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:pb-0">
+        <main className="flex-1 min-w-0 overflow-y-auto bg-slate-50/50 dark:bg-slate-950/50 min-h-[calc(100vh-3.5rem)] pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:pb-0">
           <Suspense fallback={<ViewFallback />}>
             {activeTab === 'projects' && (
               <ProjectsHubView
                 projects={state.projects}
                 onToggleTask={toggleProjectTask}
+                onAddTask={addProjectTask}
                 onAddProject={addProject}
                 onDeleteProject={deleteProject}
                 onImportProjects={importProjects}
-                onOpenGitHubUpload={() => setIsGitHubModalOpen(true)}
-                onOpenApkModal={() => setIsApkModalOpen(true)}
-                onOpenVercelDeploy={() => setIsVercelModalOpen(true)}
-                onOpenNetlifyDeploy={() => setIsNetlifyModalOpen(true)}
+                onOpenBackupModal={() => setIsBackupModalOpen(true)}
               />
             )}
 
@@ -482,16 +419,10 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
                 onTestConnection={testConnection}
                 onToggleConnection={toggleConnection}
                 onAddConnection={addConnection}
-                onOpenGoogleDrive={() => setIsGoogleDriveModalOpen(true)}
               />
             )}
 
-            {activeTab === 'files' && (
-              <LocalAgentView
-                files={state.localFiles}
-                agentConfig={liveAgentMetrics}
-              />
-            )}
+            {activeTab === 'files' && <LocalAgentView files={state.localFiles} agentConfig={liveAgentMetrics} />}
 
             {activeTab === 'automations' && (
               <AutomationsView
@@ -503,17 +434,15 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
               />
             )}
 
-            {activeTab === 'audit' && (
-              <AuditLogView
-                logs={state.auditLogs}
-                onOpenGoogleDrive={() => setIsGoogleDriveModalOpen(true)}
-              />
-            )}
+            {activeTab === 'audit' && <AuditLogView logs={state.auditLogs} />}
 
             {activeTab === 'usage' && (
               <UsageAnalyticsView
                 settings={state.gatewaySettings}
                 models={state.models}
+                auditLogs={state.auditLogs}
+                messages={state.messages}
+                automations={state.automations}
               />
             )}
           </Suspense>
@@ -525,9 +454,7 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
         <button
           onClick={() => setActiveTab('projects')}
           className={`flex flex-col items-center gap-1 p-1 rounded-xl transition-colors ${
-            activeTab === 'projects'
-              ? 'text-indigo-600 dark:text-indigo-400 font-bold'
-              : 'hover:text-slate-900 dark:hover:text-slate-200'
+            activeTab === 'projects' ? 'text-indigo-600 dark:text-indigo-400 font-bold' : 'hover:text-slate-900 dark:hover:text-slate-200'
           }`}
         >
           <FolderGit2 className="w-4 h-4" />
@@ -537,9 +464,7 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
         <button
           onClick={() => setActiveTab('actions')}
           className={`flex flex-col items-center gap-1 p-1 rounded-xl transition-colors ${
-            activeTab === 'actions'
-              ? 'text-indigo-600 dark:text-indigo-400 font-bold'
-              : 'hover:text-slate-900 dark:hover:text-slate-200'
+            activeTab === 'actions' ? 'text-indigo-600 dark:text-indigo-400 font-bold' : 'hover:text-slate-900 dark:hover:text-slate-200'
           }`}
         >
           <Terminal className="w-4 h-4" />
@@ -549,9 +474,7 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
         <button
           onClick={() => setActiveTab('chat')}
           className={`flex flex-col items-center gap-1 p-1 rounded-xl transition-colors ${
-            activeTab === 'chat'
-              ? 'text-indigo-600 dark:text-indigo-400 font-bold'
-              : 'hover:text-slate-900 dark:hover:text-slate-200'
+            activeTab === 'chat' ? 'text-indigo-600 dark:text-indigo-400 font-bold' : 'hover:text-slate-900 dark:hover:text-slate-200'
           }`}
         >
           <Cpu className="w-4 h-4" />
@@ -561,9 +484,7 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
         <button
           onClick={() => setActiveTab('approvals')}
           className={`relative flex flex-col items-center gap-1 p-1 rounded-xl transition-colors ${
-            activeTab === 'approvals'
-              ? 'text-indigo-600 dark:text-indigo-400 font-bold'
-              : 'hover:text-slate-900 dark:hover:text-slate-200'
+            activeTab === 'approvals' ? 'text-indigo-600 dark:text-indigo-400 font-bold' : 'hover:text-slate-900 dark:hover:text-slate-200'
           }`}
         >
           <ShieldCheck className="w-4 h-4" />
@@ -606,9 +527,8 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
               generatePlanFromIntent(prompt);
               setActiveTab('actions');
             }}
-            onOpenNetlifyDeploy={() => setIsNetlifyModalOpen(true)}
-            onOpenVercelDeploy={() => setIsVercelModalOpen(true)}
-            onOpenGoogleDrive={() => setIsGoogleDriveModalOpen(true)}
+            onOpenShortcuts={() => setIsShortcutsOpen(true)}
+            onOpenBackupModal={() => setIsBackupModalOpen(true)}
           />
         )}
 
@@ -624,10 +544,6 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
           />
         )}
 
-        {isApkModalOpen && (
-          <AndroidApkModal isOpen={isApkModalOpen} onClose={() => setIsApkModalOpen(false)} />
-        )}
-
         {isShortcutsOpen && (
           <KeyboardShortcutsModal
             isOpen={isShortcutsOpen}
@@ -635,34 +551,19 @@ function AuthenticatedApp({ user, onSignOut }: { user: AppUser; onSignOut: () =>
             onNavigateTab={(tab) => setActiveTab(tab)}
             onOpenSettings={() => setIsSettingsOpen(true)}
             onOpenThemeScheduler={() => setIsThemeSchedulerOpen(true)}
-            onOpenApkModal={() => setIsApkModalOpen(true)}
+            onOpenBackupModal={() => setIsBackupModalOpen(true)}
             onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
-            onOpenVercelDeploy={() => setIsVercelModalOpen(true)}
-            onOpenNetlifyDeploy={() => setIsNetlifyModalOpen(true)}
-            onOpenGitHubModal={() => setIsGitHubModalOpen(true)}
             onOpenNotifications={() => setIsNotificationsOpen(true)}
           />
         )}
 
-        {isGitHubModalOpen && (
-          <GitHubUploadModal isOpen={isGitHubModalOpen} onClose={() => setIsGitHubModalOpen(false)} />
-        )}
-
-        {isVercelModalOpen && (
-          <VercelDeployModal isOpen={isVercelModalOpen} onClose={() => setIsVercelModalOpen(false)} />
-        )}
-
-        {isNetlifyModalOpen && (
-          <NetlifyDeployModal isOpen={isNetlifyModalOpen} onClose={() => setIsNetlifyModalOpen(false)} />
-        )}
-
-        {isGoogleDriveModalOpen && (
-          <GoogleDriveUploadModal
-            isOpen={isGoogleDriveModalOpen}
-            onClose={() => setIsGoogleDriveModalOpen(false)}
-            logs={state.auditLogs}
-            connections={state.connections}
-            models={state.models}
+        {isBackupModalOpen && (
+          <WorkspaceBackupModal
+            isOpen={isBackupModalOpen}
+            onClose={() => setIsBackupModalOpen(false)}
+            state={state}
+            accountLabel={accountLabel}
+            onRestoreBackup={importWorkspaceBackup}
           />
         )}
 

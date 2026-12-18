@@ -954,6 +954,47 @@ export function useOmniFlowStore(userId: string) {
     setState((prev) => ({ ...prev, projects: [project, ...prev.projects] }));
   };
 
+  const addProjectTask = (projectId: string, title: string, priority: 'high' | 'medium' | 'low' = 'medium') => {
+    const clean = title.trim();
+    if (!clean) return;
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const nextTask = {
+          id: `t-${Date.now().toString(36)}`,
+          title: clean,
+          completed: false,
+          priority,
+        };
+        const updatedTasks = [...p.pendingTasks, nextTask];
+        const completedCount = updatedTasks.filter((t) => t.completed).length;
+        const completionPct = Math.round((completedCount / updatedTasks.length) * 100);
+        const firstPending = updatedTasks.find((t) => !t.completed);
+        return {
+          ...p,
+          pendingTasks: updatedTasks,
+          completionPct,
+          status: completionPct === 100 ? ('ready_to_ship' as const) : ('in_progress' as const),
+          nextAction: firstPending ? firstPending.title : p.nextAction,
+        };
+      }),
+    }));
+  };
+
+  const importWorkspaceBackup = (backup: Partial<OmniFlowState>) => {
+    setState((prev) => ({
+      ...prev,
+      projects: Array.isArray(backup.projects) ? backup.projects : prev.projects,
+      automations: Array.isArray(backup.automations) ? backup.automations : prev.automations,
+      connections: Array.isArray(backup.connections) ? backup.connections : prev.connections,
+      actions: Array.isArray(backup.actions) ? backup.actions : prev.actions,
+      auditLogs: Array.isArray(backup.auditLogs) ? backup.auditLogs : prev.auditLogs,
+      gatewaySettings: backup.gatewaySettings ? { ...prev.gatewaySettings, ...backup.gatewaySettings } : prev.gatewaySettings,
+      messages: Array.isArray(backup.messages) ? backup.messages : prev.messages,
+    }));
+  };
+
   const deleteProject = (projectId: string) => {
     setState((prev) => ({ ...prev, projects: prev.projects.filter((p) => p.id !== projectId) }));
   };
@@ -1098,8 +1139,10 @@ export function useOmniFlowStore(userId: string) {
     triggerAutomation,
     toggleProjectTask,
     addProject,
+    addProjectTask,
     deleteProject,
     importProjects,
+    importWorkspaceBackup,
     updateGatewaySettings,
     resetToDefaults,
     addNotification,

@@ -39,11 +39,8 @@ interface KeyboardShortcutsModalProps {
   onNavigateTab: (tab: string) => void;
   onOpenSettings: () => void;
   onOpenThemeScheduler: () => void;
-  onOpenApkModal: () => void;
+  onOpenBackupModal: () => void;
   onOpenCommandPalette: () => void;
-  onOpenVercelDeploy?: () => void;
-  onOpenNetlifyDeploy?: () => void;
-  onOpenGitHubModal?: () => void;
   onOpenNotifications?: () => void;
 }
 
@@ -53,11 +50,8 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
   onNavigateTab,
   onOpenSettings,
   onOpenThemeScheduler,
-  onOpenApkModal,
+  onOpenBackupModal,
   onOpenCommandPalette,
-  onOpenVercelDeploy,
-  onOpenNetlifyDeploy,
-  onOpenGitHubModal,
   onOpenNotifications,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -164,51 +158,15 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
         },
       },
       {
-        id: 'apk-modal',
-        title: 'Android APK & Mobile Package',
-        description: 'Download release APK or install offline WebAPK to mobile',
-        keys: ['A'],
+        id: 'backup-modal',
+        title: 'Backup & Export Workspace',
+        description: 'Export JSON backup, restore state, or download source bundle',
+        keys: ['B'],
         category: 'global',
-        actionName: 'Android APK',
+        actionName: 'Backup',
         onExecute: () => {
           onClose();
-          onOpenApkModal();
-        },
-      },
-      {
-        id: 'vercel-modal',
-        title: 'Deploy to Vercel',
-        description: 'Open Vercel deployment wizard and continuous integration',
-        keys: ['V'],
-        category: 'global',
-        actionName: 'Deploy Vercel',
-        onExecute: () => {
-          onClose();
-          if (onOpenVercelDeploy) onOpenVercelDeploy();
-        },
-      },
-      {
-        id: 'netlify-modal',
-        title: 'Hosting requirements',
-        description: 'View Node.js and container hosting requirements',
-        keys: ['L'],
-        category: 'global',
-        actionName: 'Deploy Netlify',
-        onExecute: () => {
-          onClose();
-          if (onOpenNetlifyDeploy) onOpenNetlifyDeploy();
-        },
-      },
-      {
-        id: 'github-modal',
-        title: 'View GitHub repository',
-        description: 'Open the OmniFlow repository and source archive',
-        keys: ['G'],
-        category: 'global',
-        actionName: 'Push GitHub',
-        onExecute: () => {
-          onClose();
-          if (onOpenGitHubModal) onOpenGitHubModal();
+          onOpenBackupModal();
         },
       },
       {
@@ -380,7 +338,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
         category: 'approvals',
       },
     ],
-    [onClose, onNavigateTab, onOpenApkModal, onOpenCommandPalette, onOpenSettings, onOpenThemeScheduler]
+    [onClose, onNavigateTab, onOpenBackupModal, onOpenCommandPalette, onOpenNotifications, onOpenSettings, onOpenThemeScheduler]
   );
 
   // Filter shortcuts
